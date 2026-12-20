@@ -76,6 +76,28 @@ export const getAllCategories = async (
   }
 };
 
+export const getAllCategoriesForAdmin = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const result = await db
+      .collection<Category>("categories")
+      .find({})
+      .sort({ name: 1 })
+      .toArray();
+
+    res.status(200).json({
+      success: true,
+      count: result.length,
+      categories: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const getCategoryById = async (
   req: Request,
   res: Response,

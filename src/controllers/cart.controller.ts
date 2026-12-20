@@ -136,6 +136,14 @@ export const addToCart = async (
       );
 
       if (existingItem) {
+        if (existingItem.quantity + data.quantity > 100) {
+          res.status(400).json({
+            success: false,
+            message: "Item quantity in cart cannot exceed 100",
+          });
+          return;
+        }
+
         await carts.updateOne(
           {
             _id: existingCart._id,
@@ -148,7 +156,10 @@ export const addToCart = async (
           },
           {
             $inc: { "items.$.quantity": data.quantity },
-            $set: { updatedAt: new Date() },
+            $set: {
+              "items.$.unitPrice": unitPrice,
+              updatedAt: new Date(),
+            },
           },
         );
       } else {
@@ -362,18 +373,30 @@ export const removeCartItem = async (
     const foodObjectId = getObjectIdParam(req, res, "foodId", "food");
     if (!foodObjectId) return;
 
-    const bodyInput =
-      req.body !== undefined
-        ? parseBody(removeCartItemSchema, req, res)
-        : {
-            variantName:
-              typeof req.query.variantName === "string"
-                ? req.query.variantName.trim() || null
-                : undefined,
-          };
-    if (!bodyInput) return;
+    const rawRemoveInput =
+      req.body !== undefined &&
+      typeof req.body === "object" &&
+      req.body !== null &&
+      Object.keys(req.body as Record<string, unknown>).length > 0
+        ? req.body
+        : req.query.variantName !== undefined
+          ? { variantName: req.query.variantName }
+          : {};
 
-    const normalizedVariant = bodyInput.variantName ?? null;
+    const bodyResult = removeCartItemSchema.safeParse(rawRemoveInput);
+    if (!bodyResult.success) {
+      res.status(400).json({
+        success: false,
+        message: "Validation failed",
+        errors: bodyResult.error.issues.map((issue) => ({
+          field: issue.path.join("."),
+          message: issue.message,
+        })),
+      });
+      return;
+    }
+
+    const normalizedVariant = bodyResult.data.variantName ?? null;
 
     const carts = db.collection<Cart>("carts");
     const result = await carts.updateOne(
@@ -480,10 +503,12 @@ export const validateCart = async (
       approvalStatus: "approved",
     });
 
-    if (!restaurant) {
+    if (!restaurant || !restaurant.isOpen) {
       res.status(400).json({
         success: false,
-        message: "Restaurant is unavailable",
+        message: !restaurant
+          ? "Restaurant is unavailable"
+          : "Restaurant is currently closed",
       });
       return;
     }

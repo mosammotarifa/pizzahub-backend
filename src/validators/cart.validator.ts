@@ -11,7 +11,7 @@ const variantNameSchema = z
   .string()
   .trim()
   .min(1, "Variant name cannot be empty")
-  .max(80, "Variant name cannot exceed 80 characters")
+  .max(60, "Variant name cannot exceed 60 characters")
   .nullable()
   .optional();
 

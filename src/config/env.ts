@@ -46,9 +46,14 @@ const envSchema = z.object({
     z.enum(["development", "test", "production"]).default("development"),
   ),
   REQUIRE_EMAIL_VERIFICATION: z.preprocess((value) => {
-    if (value === "true" || value === true) return true;
-    if (value === "false" || value === false || value === undefined || value === "")
+    if (typeof value === "boolean") return value;
+    if (typeof value === "string") {
+      const normalized = value.trim().toLowerCase();
+      if (normalized === "true") return true;
+      if (normalized === "false" || normalized === "") return false;
+    } else if (value === undefined) {
       return false;
+    }
     return value;
   }, z.boolean()),
   RESEND_API_KEY: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),

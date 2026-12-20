@@ -1,6 +1,6 @@
 
 import { Router } from "express";
-import { createCategory, deleteCategory, getAllCategories, getCategoryById, permanentlyDeleteCategory, updateCategory, updateCategoryStatus } from "../controllers/category.controller.js";
+import { createCategory, deleteCategory, getAllCategories, getAllCategoriesForAdmin, getCategoryById, permanentlyDeleteCategory, updateCategory, updateCategoryStatus } from "../controllers/category.controller.js";
 import { authenticate } from "../middlewares/auth.middleware.js";
 import { authorize } from "../middlewares/role.middleware.js";
 
@@ -13,6 +13,12 @@ router.post(
   createCategory,
 );
 router.get("/", getAllCategories);
+router.get(
+  "/admin/all",
+  authenticate,
+  authorize("admin"),
+  getAllCategoriesForAdmin,
+);
 router.get("/:id", getCategoryById);
 router.patch(
   "/:id",

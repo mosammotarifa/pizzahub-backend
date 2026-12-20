@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 import { ObjectId } from "mongodb";
 import { db } from "../config/db.js";
+import type { Food } from "../types/food.types.js";
 import type { MenuCategory } from "../types/menu-category.types.js";
 import type { Restaurant } from "../types/restaurant.types.js";
 import {
@@ -276,6 +277,20 @@ export const permanentlyDeleteMenuCategory = async (
       requireApproved: true,
     });
     if (!restaurant) return;
+
+    const linkedFoodCount = await db.collection<Food>("foods").countDocuments({
+      menuCategoryId: categoryId,
+      restaurantId: restaurant._id,
+      isDeleted: false,
+    });
+
+    if (linkedFoodCount > 0) {
+      res.status(409).json({
+        success: false,
+        message: "Cannot permanently delete a menu category that still has foods",
+      });
+      return;
+    }
 
     const result = await db.collection<MenuCategory>("menuCategories").deleteOne({
       _id: categoryId,

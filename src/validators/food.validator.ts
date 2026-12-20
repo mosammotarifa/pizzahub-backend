@@ -46,7 +46,16 @@ const foodBaseFields = {
 
   variants: z
     .array(foodVariantSchema)
-    .max(20, "Cannot define more than 20 variants"),
+    .max(20, "Cannot define more than 20 variants")
+    .refine((variants) => {
+      const seen = new Set<string>();
+      for (const variant of variants) {
+        const key = variant.name.toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+      }
+      return true;
+    }, "Variant names must be unique"),
 
   preparationTime: z
     .number()

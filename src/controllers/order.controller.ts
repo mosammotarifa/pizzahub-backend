@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { Request, Response, NextFunction } from "express";
 import { ObjectId, type Filter } from "mongodb";
 import { db, runInTransaction } from "../config/db.js";
@@ -231,7 +232,7 @@ export const createOrder = async (
           }
         : null;
 
-    const orderNumber = `PH-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const orderNumber = `PH-${Date.now()}-${randomBytes(3).toString("hex").toUpperCase()}`;
     const now = new Date();
 
     const order: Order = {
@@ -521,12 +522,18 @@ export const updateRestaurantOrderStatus = async (
       { returnDocument: "after" },
     );
 
-    if (updatedOrder) {
-      if (data.orderStatus === "rejected") {
-        await handleOrderCancellationPayment(updatedOrder);
-      } else if (data.orderStatus === "delivered") {
-        await markCodPaidIfApplicable(updatedOrder);
-      }
+    if (!updatedOrder) {
+      res.status(409).json({
+        success: false,
+        message: "Order status changed concurrently; please refresh and try again",
+      });
+      return;
+    }
+
+    if (data.orderStatus === "rejected") {
+      await handleOrderCancellationPayment(updatedOrder);
+    } else if (data.orderStatus === "delivered") {
+      await markCodPaidIfApplicable(updatedOrder);
     }
 
     res.status(200).json({

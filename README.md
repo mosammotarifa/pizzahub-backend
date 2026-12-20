@@ -121,6 +121,13 @@ cp .env.example .env
 | `STRIPE_SECRET_KEY` | Stripe secret API key | `sk_test_...` |
 | `STRIPE_WEBHOOK_SECRET` | Stripe webhook signing secret | `whsec_...` |
 | `DELIVERY_FEE` | Delivery fee in BDT (defaults to `60`) | `60` |
+| `NODE_ENV` | Runtime environment (`development`, `test`, `production`; defaults to `development`) | `development` |
+| `REQUIRE_EMAIL_VERIFICATION` | Enforce email verification before sign-in (`true` / `false`; defaults to `false`) | `false` |
+| `RESEND_API_KEY` | Optional Resend API key for transactional auth emails | `re_...` |
+| `EMAIL_FROM` | Optional sender address used when `RESEND_API_KEY` is set | `PizzaHub <no-reply@example.com>` |
+| `CLOUDINARY_CLOUD_NAME` | Optional Cloudinary cloud name for signed uploads | `your-cloud-name` |
+| `CLOUDINARY_API_KEY` | Optional Cloudinary API key for signed uploads | `your-api-key` |
+| `CLOUDINARY_API_SECRET` | Optional Cloudinary API secret for signed uploads | `your-api-secret` |
 
 ### 3. Run the Server
 
@@ -181,13 +188,14 @@ Created automatically on startup via [`ensureDatabaseIndexes`](src/config/order-
 - `GET /api/v1/restaurants/my-restaurant` — Get owner's restaurant (Restaurant)
 - `PATCH /api/v1/restaurants/my-restaurant` — Update owner's restaurant (Restaurant)
 - `PATCH /api/v1/restaurants/my-restaurant/status` — Toggle `isOpen` status (Restaurant)
-- `GET /api/v1/restaurants/admin/all` — List all restaurants (Admin)
+- `GET /api/v1/restaurants/admin/all` — List all restaurants with `page`, `limit`, `q`, `approvalStatus` filters (Admin)
 - `GET /api/v1/restaurants/admin/:id` — Get any restaurant by ID (Admin)
 - `PATCH /api/v1/restaurants/admin/:id/approval` — Update `approvalStatus` (`approved` | `rejected` | `suspended`) (Admin)
 - `DELETE /api/v1/restaurants/admin/:id` — Permanently delete restaurant (Admin)
 
 ### Categories (`/api/v1/categories`)
 - `GET /api/v1/categories` — List active categories (Public)
+- `GET /api/v1/categories/admin/all` — List all categories including inactive (Admin)
 - `GET /api/v1/categories/:id` — Get active category by ID (Public)
 - `POST /api/v1/categories` — Create category (Admin)
 - `PATCH /api/v1/categories/:id` — Update category (Admin)
@@ -204,18 +212,18 @@ Created automatically on startup via [`ensureDatabaseIndexes`](src/config/order-
 - `DELETE /api/v1/menu-categories/:id/permanent` — Permanently delete menu category (Restaurant)
 
 ### Foods (`/api/v1/foods`)
-- `GET /api/v1/foods/restaurant/:restaurantId` — List available foods for a restaurant (Public)
-- `GET /api/v1/foods/menu-category/:menuCategoryId` — List available foods in a menu category (Public)
+- `GET /api/v1/foods/restaurant/:restaurantId` — List available foods for a restaurant with `page`, `limit`, `q`, `menuCategoryId` (Public)
+- `GET /api/v1/foods/menu-category/:menuCategoryId` — List available foods in a menu category with `page`, `limit`, `q` (Public)
 - `GET /api/v1/foods/:id` — Get available food by ID (Public)
 - `POST /api/v1/foods` — Create food item (Restaurant)
-- `GET /api/v1/foods/my` — List owner's active foods (Restaurant)
+- `GET /api/v1/foods/my` — List owner's active foods with `page`, `limit`, `q`, `menuCategoryId`, `isAvailable` (Restaurant)
 - `GET /api/v1/foods/my/deleted` — List owner's soft-deleted foods (Restaurant)
 - `PATCH /api/v1/foods/:id` — Update food item (Restaurant)
 - `PATCH /api/v1/foods/:id/availability` — Toggle food availability (Restaurant)
 - `DELETE /api/v1/foods/:id` — Soft-delete food (Restaurant)
 - `PATCH /api/v1/foods/:id/restore` — Restore soft-deleted food (Restaurant)
 - `DELETE /api/v1/foods/:id/permanent` — Permanently delete food (Restaurant)
-- `GET /api/v1/foods/admin/all` — List all foods (Admin)
+- `GET /api/v1/foods/admin/all` — List all foods with `page`, `limit`, `q`, `restaurantId`, `isAvailable`, `isDeleted` (Admin)
 - `PATCH /api/v1/foods/admin/:id/status` — Update food availability (Admin)
 - `DELETE /api/v1/foods/admin/:id` — Soft-delete food (Admin)
 - `PATCH /api/v1/foods/admin/:id/restore` — Restore soft-deleted food (Admin)
@@ -231,7 +239,7 @@ Created automatically on startup via [`ensureDatabaseIndexes`](src/config/order-
 - `DELETE /api/v1/addresses/:id` — Soft-delete address (Customer)
 - `PATCH /api/v1/addresses/:id/restore` — Restore soft-deleted address (Customer)
 - `DELETE /api/v1/addresses/:id/permanent` — Permanently delete address (Customer)
-- `GET /api/v1/addresses/admin/all` — List all addresses (Admin)
+- `GET /api/v1/addresses/admin/all` — List all addresses with `page`, `limit`, `customerId`, `isDeleted` (Admin)
 - `DELETE /api/v1/addresses/admin/:id` — Soft-delete address (Admin)
 - `PATCH /api/v1/addresses/admin/:id/restore` — Restore address (Admin)
 - `DELETE /api/v1/addresses/admin/:id/permanent` — Permanently delete address (Admin)
