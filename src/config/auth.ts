@@ -6,6 +6,13 @@ import { createAuthMiddleware, APIError } from "better-auth/api";
 import { sendTransactionalEmail } from "../utils/email.js";
 import { signUpSchema } from "../validators/auth.validators.js";
 
+const isHttpsDeployment =
+  env.BETTER_AUTH_URL.startsWith("https://") ||
+  env.FRONTEND_URL.startsWith("https://");
+const isCrossOrigin =
+  new URL(env.BETTER_AUTH_URL).origin !== new URL(env.FRONTEND_URL).origin;
+const useCrossSiteCookies = isHttpsDeployment && isCrossOrigin;
+
 export const auth = betterAuth({
   appName: "PizzaHub",
 
@@ -17,7 +24,21 @@ export const auth = betterAuth({
 
   secret: env.BETTER_AUTH_SECRET,
 
-  trustedOrigins: [env.FRONTEND_URL],
+  trustedOrigins: [env.FRONTEND_URL, env.BETTER_AUTH_URL],
+
+  ...(useCrossSiteCookies
+    ? {
+        advanced: {
+          useSecureCookies: true,
+          defaultCookieAttributes: {
+            sameSite: "none" as const,
+            secure: true,
+            httpOnly: true,
+            path: "/",
+          },
+        },
+      }
+    : {}),
 
   emailAndPassword: {
     enabled: true,
