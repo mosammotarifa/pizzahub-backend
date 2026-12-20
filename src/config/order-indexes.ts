@@ -12,7 +12,7 @@ export const ensureDatabaseIndexes = async (): Promise<void> => {
   const favorites = db.collection("favorites");
   const addresses = db.collection("addresses");
 
-  await Promise.all([
+  const results = await Promise.allSettled([
     // Orders
     orders.createIndex({ orderNumber: 1 }, { unique: true }),
     orders.createIndex({ customerId: 1, createdAt: -1 }),
@@ -79,6 +79,15 @@ export const ensureDatabaseIndexes = async (): Promise<void> => {
       createdAt: -1,
     }),
   ]);
+
+  for (const result of results) {
+    if (result.status === "rejected") {
+      console.warn(
+        "Database index creation warning (continuing startup):",
+        result.reason instanceof Error ? result.reason.message : result.reason,
+      );
+    }
+  }
 };
 
 export const ensureOrderIndexes = ensureDatabaseIndexes;

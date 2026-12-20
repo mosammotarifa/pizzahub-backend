@@ -2,7 +2,10 @@
   "name": "pizzahub-backend",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
+  "main": "dist/index.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "dev": "tsx watch index.ts",
     "build": "tsc",

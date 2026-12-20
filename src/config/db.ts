@@ -6,14 +6,23 @@ export const client = new MongoClient(env.MONGODB_URI);
 
 export const db = client.db(env.DB_NAME);
 
+let connectPromise: Promise<void> | null = null;
+
 export const connectDB = async (): Promise<void> => {
-  try {
-    await client.connect();
-    console.log("MongoDB connected successfully");
-  } catch (error) {
-    console.error("MongoDB connection failed:", error);
-    process.exit(1);
+  if (!connectPromise) {
+    connectPromise = client
+      .connect()
+      .then(() => {
+        console.log("MongoDB connected successfully");
+      })
+      .catch((error) => {
+        connectPromise = null;
+        console.error("MongoDB connection failed:", error);
+        throw error;
+      });
   }
+
+  await connectPromise;
 };
 
 export const getDB = () => db;

@@ -461,6 +461,11 @@ export const stripeWebhookHandler = async (
   const signature = req.headers["stripe-signature"];
   const webhookSecret = env.STRIPE_WEBHOOK_SECRET;
 
+  if (!webhookSecret) {
+    res.status(503).send("Stripe webhook secret is not configured");
+    return;
+  }
+
   if (!signature) {
     res.status(400).send("Missing Stripe signature");
     return;

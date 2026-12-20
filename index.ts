@@ -31,6 +31,22 @@ const PORT = env.PORT;
 
 app.set("trust proxy", 1);
 
+let initPromise: Promise<void> | null = null;
+
+const ensureInitialized = async (): Promise<void> => {
+  if (!initPromise) {
+    initPromise = (async () => {
+      await connectDB();
+      await ensureDatabaseIndexes();
+    })().catch((error) => {
+      initPromise = null;
+      throw error;
+    });
+  }
+
+  await initPromise;
+};
+
 // Security headers & CORS
 app.use(helmet());
 app.use(
@@ -68,6 +84,16 @@ const strictLimiter = rateLimit({
 app.use("/api", apiLimiter);
 app.use("/api/auth", strictLimiter);
 app.use("/api/v1/payments/stripe/create-checkout-session", strictLimiter);
+
+// Ensure MongoDB connection & indexes before handling API requests (useful for serverless)
+app.use("/api", async (_req, _res, next) => {
+  try {
+    await ensureInitialized();
+    next();
+  } catch (error) {
+    next(error);
+  }
+});
 
 // Better Auth routes (must be mounted before express.json)
 app.all("/api/auth/{*any}", toNodeHandler(auth));
@@ -138,8 +164,7 @@ process.on("uncaughtException", (error) => {
 
 const startServer = async (): Promise<void> => {
   try {
-    await connectDB();
-    await ensureDatabaseIndexes();
+    await ensureInitialized();
 
     server = app.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
@@ -150,4 +175,8 @@ const startServer = async (): Promise<void> => {
   }
 };
 
-startServer();
+if (!process.env.VERCEL) {
+  void startServer();
+}
+
+export default app;

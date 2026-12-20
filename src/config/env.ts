@@ -19,20 +19,25 @@ const envSchema = z.object({
   BETTER_AUTH_URL: z
     .string()
     .trim()
-    .url("BETTER_AUTH_URL must be a valid URL"),
+    .url("BETTER_AUTH_URL must be a valid URL")
+    .transform((url) => url.replace(/\/+$/, "")),
   BETTER_AUTH_SECRET: z
     .string()
     .trim()
     .min(32, "BETTER_AUTH_SECRET must be at least 32 characters"),
-  FRONTEND_URL: z.string().trim().url("FRONTEND_URL must be a valid URL"),
+  FRONTEND_URL: z
+    .string()
+    .trim()
+    .url("FRONTEND_URL must be a valid URL")
+    .transform((url) => url.replace(/\/+$/, "")),
   STRIPE_SECRET_KEY: z
     .string()
     .trim()
     .min(1, "STRIPE_SECRET_KEY is required"),
-  STRIPE_WEBHOOK_SECRET: z
-    .string()
-    .trim()
-    .min(1, "STRIPE_WEBHOOK_SECRET is required"),
+  STRIPE_WEBHOOK_SECRET: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().min(1).optional(),
+  ),
   DELIVERY_FEE: z.preprocess(
     emptyToUndefined,
     z.coerce

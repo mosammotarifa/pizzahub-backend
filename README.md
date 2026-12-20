@@ -119,7 +119,7 @@ cp .env.example .env
 | `BETTER_AUTH_SECRET` | Secret key (at least 32 characters) | `your-random-secret` |
 | `FRONTEND_URL` | Allowed CORS & trusted origin URL | `http://localhost:3000` |
 | `STRIPE_SECRET_KEY` | Stripe secret API key | `sk_test_...` |
-| `STRIPE_WEBHOOK_SECRET` | Stripe webhook signing secret | `whsec_...` |
+| `STRIPE_WEBHOOK_SECRET` | Stripe webhook signing secret (optional on boot; required for `/api/v1/payments/stripe/webhook`) | `whsec_...` |
 | `DELIVERY_FEE` | Delivery fee in BDT (defaults to `60`) | `60` |
 | `NODE_ENV` | Runtime environment (`development`, `test`, `production`; defaults to `development`) | `development` |
 | `REQUIRE_EMAIL_VERIFICATION` | Enforce email verification before sign-in (`true` / `false`; defaults to `false`) | `false` |
