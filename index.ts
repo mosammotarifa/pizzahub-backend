@@ -1,26 +1,102 @@
-
+import { env } from "./src/config/env.js";
+import type { Server } from "node:http";
 import express from "express";
-import dotenv from "dotenv";
+import cors from "cors";
+import helmet from "helmet";
+import { rateLimit } from "express-rate-limit";
 import { toNodeHandler } from "better-auth/node";
-import { auth } from "./src/config/auth";
-import { connectDB } from "./src/config/db";
-import authRouter from "./src/routes/auth.route"
-
-dotenv.config();
+import { auth } from "./src/config/auth.js";
+import { client, connectDB } from "./src/config/db.js";
+import { ensureDatabaseIndexes } from "./src/config/order-indexes.js";
+import {
+  errorHandler,
+  notFoundHandler,
+} from "./src/middlewares/error.middleware.js";
+import authRouter from "./src/routes/auth.route.js";
+import restaurantRouter from "./src/routes/restaurant.routes.js";
+import categoryRouter from "./src/routes/category.routes.js";
+import menuCategoryRouter from "./src/routes/menu-category.routes.js";
+import foodRouter from "./src/routes/food.routes.js";
+import addressRouter from "./src/routes/address.routes.js";
+import favoriteRouter from "./src/routes/favorite.routes.js";
+import cartRouter from "./src/routes/cart.route.js";
+import orderRouter from "./src/routes/order.routes.js";
+import paymentRouter from "./src/routes/payment.routes.js";
+import reviewRouter from "./src/routes/review.routes.js";
+import uploadRouter from "./src/routes/upload.routes.js";
+import { stripeWebhookHandler } from "./src/controllers/payment.controller.js";
 
 const app = express();
-const PORT = Number(process.env.PORT) || 5000;
+const PORT = env.PORT;
 
-// Better Auth routes
+app.set("trust proxy", 1);
+
+// Security headers & CORS
+app.use(helmet());
+app.use(
+  cors({
+    origin: env.FRONTEND_URL,
+    credentials: true,
+  }),
+);
+
+// Rate limiting
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 200,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  skip: (req) =>
+    `${req.baseUrl}${req.path}` === "/api/v1/payments/stripe/webhook",
+  message: {
+    success: false,
+    message: "Too many requests, please try again later",
+  },
+});
+
+const strictLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many attempts, please try again later",
+  },
+});
+
+app.use("/api", apiLimiter);
+app.use("/api/auth", strictLimiter);
+app.use("/api/v1/payments/stripe/create-checkout-session", strictLimiter);
+
+// Better Auth routes (must be mounted before express.json)
 app.all("/api/auth/{*any}", toNodeHandler(auth));
 
-// Global middleware
-app.use(express.json());
+// Stripe webhook requires raw body for signature verification
+app.post(
+  "/api/v1/payments/stripe/webhook",
+  express.raw({ type: "application/json" }),
+  stripeWebhookHandler,
+);
+
+// Body parser with size limit
+app.use(express.json({ limit: "100kb" }));
 
 // API routes
 app.use("/api/v1/auth", authRouter);
+app.use("/api/v1/restaurants", restaurantRouter);
+app.use("/api/v1/categories", categoryRouter);
+app.use("/api/v1/menu-categories", menuCategoryRouter);
+app.use("/api/v1/foods", foodRouter);
+app.use("/api/v1/addresses", addressRouter);
+app.use("/api/v1/favorites", favoriteRouter);
+app.use("/api/v1/cart", cartRouter);
+app.use("/api/v1/orders", orderRouter);
+app.use("/api/v1/payments", paymentRouter);
+app.use("/api/v1/reviews", reviewRouter);
+app.use("/api/v1/uploads", uploadRouter);
 
-// Home route
+// Health / home route
 app.get("/", (_req, res) => {
   res.json({
     success: true,
@@ -28,12 +104,44 @@ app.get("/", (_req, res) => {
   });
 });
 
-// Start server
+// 404 & global error handlers
+app.use(notFoundHandler);
+app.use(errorHandler);
+
+let server: Server | undefined;
+
+const shutdown = async (signal: string): Promise<void> => {
+  console.log(`${signal} received, shutting down gracefully...`);
+  try {
+    if (server) {
+      await new Promise<void>((resolve, reject) => {
+        server!.close((err) => (err ? reject(err) : resolve()));
+      });
+    }
+    await client.close();
+    process.exit(0);
+  } catch (error) {
+    console.error("Error during shutdown:", error);
+    process.exit(1);
+  }
+};
+
+process.on("SIGINT", () => void shutdown("SIGINT"));
+process.on("SIGTERM", () => void shutdown("SIGTERM"));
+process.on("unhandledRejection", (reason) => {
+  console.error("Unhandled promise rejection:", reason);
+});
+process.on("uncaughtException", (error) => {
+  console.error("Uncaught exception:", error);
+  void shutdown("uncaughtException");
+});
+
 const startServer = async (): Promise<void> => {
   try {
     await connectDB();
+    await ensureDatabaseIndexes();
 
-    app.listen(PORT, () => {
+    server = app.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
     });
   } catch (error) {

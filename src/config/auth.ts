@@ -1,17 +1,10 @@
-
 import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
 import { client, getDB } from "../config/db.js";
-
-const authURL = process.env.BETTER_AUTH_URL;
-const authSecret = process.env.BETTER_AUTH_SECRET;
-const frontendURL = process.env.FRONTEND_URL;
-
-if (!authURL || !authSecret || !frontendURL) {
-  throw new Error(
-    "BETTER_AUTH_URL, BETTER_AUTH_SECRET, and FRONTEND_URL must be set",
-  );
-}
+import { env } from "../config/env.js";
+import { createAuthMiddleware, APIError } from "better-auth/api";
+import { sendTransactionalEmail } from "../utils/email.js";
+import { signUpSchema } from "../validators/auth.validators.js";
 
 export const auth = betterAuth({
   appName: "PizzaHub",
@@ -20,18 +13,66 @@ export const auth = betterAuth({
     client,
   }),
 
-  baseURL: authURL,
+  baseURL: env.BETTER_AUTH_URL,
 
-  secret: authSecret,
+  secret: env.BETTER_AUTH_SECRET,
 
-  trustedOrigins: [frontendURL],
+  trustedOrigins: [env.FRONTEND_URL],
 
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 8,
     maxPasswordLength: 128,
+    requireEmailVerification: env.REQUIRE_EMAIL_VERIFICATION,
+    sendResetPassword: async ({ user, url }) => {
+      await sendTransactionalEmail({
+        to: user.email,
+        subject: "Reset your PizzaHub password",
+        text: `Hi ${user.name},\n\nReset your PizzaHub password using this link:\n${url}\n\nIf you did not request this, you can safely ignore this email.`,
+        html: `<p>Hi ${user.name},</p><p>Reset your PizzaHub password by clicking <a href="${url}">here</a>.</p><p>If you did not request this, you can safely ignore this email.</p>`,
+      });
+    },
   },
+  emailVerification: {
+    sendOnSignUp: env.REQUIRE_EMAIL_VERIFICATION,
+    autoSignInAfterVerification: true,
+    sendVerificationEmail: async ({ user, url }) => {
+      await sendTransactionalEmail({
+        to: user.email,
+        subject: "Verify your PizzaHub email",
+        text: `Hi ${user.name},\n\nVerify your PizzaHub email address using this link:\n${url}`,
+        html: `<p>Hi ${user.name},</p><p>Verify your PizzaHub email address by clicking <a href="${url}">here</a>.</p>`,
+      });
+    },
+  },
+hooks: {
+  before: createAuthMiddleware(async (ctx) => {
+    if (ctx.path !== "/sign-up/email") {
+      return;
+    }
 
+    const result = signUpSchema.safeParse(ctx.body);
+
+    if (!result.success) {
+      throw new APIError("BAD_REQUEST", {
+        message: result.error.issues[0]?.message ?? "Invalid signup data",
+      });
+    }
+
+    return {
+      context: {
+        ...ctx,
+        body: {
+          ...ctx.body,
+          name: result.data.name,
+          email: result.data.email,
+          phone: result.data.phone,
+          role: result.data.role,
+        },
+      },
+    };
+  }),
+},
   user: {
     additionalFields: {
       phone: {

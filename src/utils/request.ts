@@ -1,0 +1,122 @@
+import type { Request, Response } from "express";
+import { ObjectId } from "mongodb";
+import type { z } from "zod";
+
+export const getRouteParam = (
+  req: Request,
+  name: string,
+): string | undefined => {
+  const value = req.params[name];
+  return typeof value === "string" ? value : undefined;
+};
+
+/**
+ * Ensures an authenticated user ID is present on the request, sending 401 otherwise.
+ */
+export const requireUserId = (req: Request, res: Response): string | null => {
+  const userId = req.user?.id;
+
+  if (!userId) {
+    res.status(401).json({
+      success: false,
+      message: "Authentication required",
+    });
+    return null;
+  }
+
+  return userId;
+};
+
+/**
+ * Validates a string value as a MongoDB ObjectId, sending 400 if invalid.
+ */
+export const parseObjectId = (
+  value: unknown,
+  res: Response,
+  label: string,
+): ObjectId | null => {
+  if (typeof value !== "string" || !ObjectId.isValid(value)) {
+    res.status(400).json({
+      success: false,
+      message: `Invalid ${label} ID`,
+    });
+    return null;
+  }
+
+  return new ObjectId(value);
+};
+
+/**
+ * Extracts and validates a route parameter as a MongoDB ObjectId.
+ */
+export const getObjectIdParam = (
+  req: Request,
+  res: Response,
+  paramName: string,
+  label: string,
+): ObjectId | null => {
+  return parseObjectId(getRouteParam(req, paramName), res, label);
+};
+
+const parseWithSchema = <T>(
+  schema: z.ZodType<T>,
+  input: unknown,
+  res: Response,
+): T | null => {
+  const result = schema.safeParse(input);
+
+  if (!result.success) {
+    res.status(400).json({
+      success: false,
+      message: "Validation failed",
+      errors: result.error.issues.map((issue) => ({
+        field: issue.path.join("."),
+        message: issue.message,
+      })),
+    });
+    return null;
+  }
+
+  return result.data;
+};
+
+/**
+ * Validates `req.body` against a Zod schema, responding with 400 on failure.
+ */
+export const parseBody = <T>(
+  schema: z.ZodType<T>,
+  req: Request,
+  res: Response,
+): T | null => {
+  return parseWithSchema(schema, req.body ?? {}, res);
+};
+
+/**
+ * Validates `req.query` against a Zod schema, responding with 400 on failure.
+ */
+export const parseQuery = <T>(
+  schema: z.ZodType<T>,
+  req: Request,
+  res: Response,
+): T | null => {
+  return parseWithSchema(schema, req.query, res);
+};
+
+export const buildPagination = (
+  total: number,
+  page: number,
+  limit: number,
+) => ({
+  total,
+  page,
+  limit,
+  totalPages: Math.ceil(total / limit),
+});
+
+export const escapeRegex = (value: string): string =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+export const buildRegexFilter = (search: string) => ({
+  $regex: escapeRegex(search),
+  $options: "i",
+});
