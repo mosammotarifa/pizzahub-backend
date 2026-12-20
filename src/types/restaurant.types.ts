@@ -31,6 +31,10 @@ export interface Restaurant {
     postalCode: string;
   };
 
+  deliveryFee?: number | null;
+  minOrderAmount?: number | null;
+  estimatedDeliveryTime?: string | null;
+
   approvalStatus: RestaurantApprovalStatus;
   isOpen: boolean;
 

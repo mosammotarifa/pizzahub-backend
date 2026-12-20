@@ -2,12 +2,18 @@ import type { Request, Response, NextFunction } from "express";
 import { ObjectId } from "mongodb";
 import { db } from "../config/db.js";
 import type { Category } from "../types/categories.types.js";
-import { getObjectIdParam, parseBody } from "../utils/request.js";
+import { buildRegexFilter, getObjectIdParam, parseBody, slugify } from "../utils/request.js";
+import { slugSchema } from "../validators/common.validator.js";
 import {
   createCategorySchema,
   updateCategorySchema,
   updateCategoryStatusSchema,
 } from "../validators/category.validator.js";
+
+const serializeCategory = (category: Category) => ({
+  id: category._id.toHexString(),
+  ...category,
+});
 
 export const createCategory = async (
   req: Request,
@@ -18,9 +24,29 @@ export const createCategory = async (
     const data = parseBody(createCategorySchema, req, res);
     if (!data) return;
 
+    const slugCandidate = data.slug ?? slugify(data.name).slice(0, 100);
+    const parsedSlug = slugSchema.safeParse(slugCandidate);
+
+    if (!parsedSlug.success) {
+      res.status(400).json({
+        success: false,
+        message: "Validation failed",
+        errors: [
+          {
+            field: "slug",
+            message:
+              parsedSlug.error.issues[0]?.message ??
+              "Could not generate a valid slug from category name",
+          },
+        ],
+      });
+      return;
+    }
+
+    const slug = parsedSlug.data;
     const categories = db.collection<Category>("categories");
 
-    const existingCategory = await categories.findOne({ slug: data.slug });
+    const existingCategory = await categories.findOne({ slug });
 
     if (existingCategory) {
       res.status(409).json({
@@ -34,7 +60,7 @@ export const createCategory = async (
     const category: Category = {
       _id: new ObjectId(),
       name: data.name,
-      slug: data.slug,
+      slug,
       description: data.description ?? null,
       image: data.image ?? null,
       isActive: true,
@@ -44,10 +70,13 @@ export const createCategory = async (
 
     await categories.insertOne(category);
 
+    const serialized = serializeCategory(category);
+
     res.status(201).json({
       success: true,
       message: "Category created successfully",
-      category,
+      category: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -55,21 +84,30 @@ export const createCategory = async (
 };
 
 export const getAllCategories = async (
-  _req: Request,
+  req: Request,
   res: Response,
   next: NextFunction,
 ): Promise<void> => {
   try {
+    const search =
+      typeof req.query.search === "string" ? req.query.search.trim() : "";
+
     const result = await db
       .collection<Category>("categories")
-      .find({ isActive: true })
+      .find({
+        isActive: true,
+        ...(search ? { name: buildRegexFilter(search) } : {}),
+      })
       .sort({ name: 1 })
       .toArray();
 
+    const serialized = result.map(serializeCategory);
+
     res.status(200).json({
       success: true,
-      count: result.length,
-      categories: result,
+      count: serialized.length,
+      categories: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -88,10 +126,13 @@ export const getAllCategoriesForAdmin = async (
       .sort({ name: 1 })
       .toArray();
 
+    const serialized = result.map(serializeCategory);
+
     res.status(200).json({
       success: true,
-      count: result.length,
-      categories: result,
+      count: serialized.length,
+      categories: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -120,9 +161,12 @@ export const getCategoryById = async (
       return;
     }
 
+    const serialized = serializeCategory(category);
+
     res.status(200).json({
       success: true,
-      category,
+      category: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -177,10 +221,13 @@ export const updateCategory = async (
       return;
     }
 
+    const serialized = serializeCategory(result);
+
     res.status(200).json({
       success: true,
       message: "Category updated successfully",
-      category: result,
+      category: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -235,17 +282,20 @@ export const updateCategoryStatus = async (
     const data = parseBody(updateCategoryStatusSchema, req, res);
     if (!data) return;
 
-    const result = await db.collection<Category>("categories").updateOne(
-      { _id: categoryId },
-      {
-        $set: {
-          isActive: data.isActive,
-          updatedAt: new Date(),
+    const result = await db
+      .collection<Category>("categories")
+      .findOneAndUpdate(
+        { _id: categoryId },
+        {
+          $set: {
+            isActive: data.isActive,
+            updatedAt: new Date(),
+          },
         },
-      },
-    );
+        { returnDocument: "after" },
+      );
 
-    if (result.matchedCount === 0) {
+    if (!result) {
       res.status(404).json({
         success: false,
         message: "Category not found",
@@ -253,9 +303,13 @@ export const updateCategoryStatus = async (
       return;
     }
 
+    const serialized = serializeCategory(result);
+
     res.status(200).json({
       success: true,
       message: `Category ${data.isActive ? "activated" : "deactivated"} successfully`,
+      category: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);

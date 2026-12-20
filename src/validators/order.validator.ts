@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { objectIdSchema } from "./common.validator.js";
+import {
+  objectIdSchema,
+  paginationQueryFields,
+  searchQuerySchema,
+} from "./common.validator.js";
 
 export const ORDER_STATUSES = [
   "pending",
@@ -22,49 +26,106 @@ export const ADMIN_ORDER_STATUSES = [
   "rejected",
 ] as const;
 
-const paymentMethodSchema = z.enum(["cod", "stripe"]);
-const notesSchema = z.string().trim().max(500, "Notes cannot exceed 500 characters").optional();
+const lowercasePreprocess = (value: unknown) =>
+  typeof value === "string" ? value.trim().toLowerCase() : value;
 
-export const createOrderSchema = z.discriminatedUnion("orderType", [
-  z
-    .object({
-      orderType: z.literal("delivery"),
-      addressId: objectIdSchema("address ID"),
-      paymentMethod: paymentMethodSchema,
-      notes: notesSchema,
-    })
-    .strict(),
+const orderTypeSchema = z.preprocess(
+  lowercasePreprocess,
+  z.enum(["delivery", "pickup"]),
+);
 
-  z
-    .object({
-      orderType: z.literal("pickup"),
-      paymentMethod: paymentMethodSchema,
-      notes: notesSchema,
-    })
-    .strict(),
-]);
+const paymentMethodSchema = z.preprocess(
+  lowercasePreprocess,
+  z.enum(["cod", "stripe"]),
+);
+
+const orderStatusSchema = z.preprocess(
+  lowercasePreprocess,
+  z.enum(ORDER_STATUSES),
+);
+
+const adminOrderStatusSchema = z.preprocess(
+  lowercasePreprocess,
+  z.enum(ADMIN_ORDER_STATUSES),
+);
+
+const notesSchema = z.preprocess(
+  (value) => (value === "" ? undefined : value),
+  z.string().trim().max(500, "Notes cannot exceed 500 characters").optional(),
+);
+
+const optionalAddressIdSchema = z.preprocess(
+  (value) => (value === "" ? undefined : value),
+  objectIdSchema("address ID").optional(),
+);
+
+export const createOrderSchema = z
+  .object({
+    orderType: orderTypeSchema.optional(),
+    deliveryType: orderTypeSchema.optional(),
+    addressId: optionalAddressIdSchema,
+    paymentMethod: paymentMethodSchema,
+    notes: notesSchema,
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    const resolvedType = data.orderType ?? data.deliveryType;
+    if (!resolvedType) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["orderType"],
+        message: "Order type (delivery or pickup) is required",
+      });
+      return;
+    }
+    if (resolvedType === "delivery" && !data.addressId) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["addressId"],
+        message: "Delivery address ID is required for delivery orders",
+      });
+    }
+  })
+  .transform((data) => ({
+    orderType: (data.orderType ?? data.deliveryType)!,
+    addressId: data.addressId,
+    paymentMethod: data.paymentMethod,
+    notes: data.notes,
+  }));
 
 export const updateRestaurantOrderStatusSchema = z
   .object({
-    orderStatus: z.enum(ORDER_STATUSES),
+    orderStatus: orderStatusSchema.optional(),
+    status: orderStatusSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (data) => data.orderStatus !== undefined || data.status !== undefined,
+    "Order status is required",
+  )
+  .transform((data) => ({
+    orderStatus: (data.orderStatus ?? data.status)!,
+  }));
 
 export const updateAdminOrderStatusSchema = z
   .object({
-    orderStatus: z.enum(ADMIN_ORDER_STATUSES),
+    orderStatus: adminOrderStatusSchema.optional(),
+    status: adminOrderStatusSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (data) => data.orderStatus !== undefined || data.status !== undefined,
+    "Order status is required",
+  )
+  .transform((data) => ({
+    orderStatus: (data.orderStatus ?? data.status)!,
+  }));
 
 export const listOrdersQuerySchema = z.object({
-  page: z.coerce.number().int().min(1, "Page must be at least 1").default(1),
-  limit: z.coerce
-    .number()
-    .int()
-    .min(1, "Limit must be at least 1")
-    .max(50, "Limit cannot exceed 50")
-    .default(10),
-  status: z.enum(ORDER_STATUSES).optional(),
+  ...paginationQueryFields(),
+  status: orderStatusSchema.optional(),
+  q: searchQuerySchema,
+  search: searchQuerySchema,
 });
 
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;

@@ -60,11 +60,17 @@ export const addFavorite = async (
     };
 
     await favorites.insertOne(favorite);
+    const serialized = {
+      ...favorite,
+      id: favorite._id.toHexString(),
+      restaurantId: favorite.restaurantId.toHexString(),
+    };
 
     res.status(201).json({
       success: true,
       message: "Restaurant added to favorites",
-      favorite,
+      favorite: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -102,10 +108,31 @@ export const getMyFavorites = async (
       ])
       .toArray();
 
+    const serialized = favorites.map((fav) => {
+      const rest = (fav as { restaurant?: Restaurant }).restaurant;
+      return {
+        ...fav,
+        id: fav._id.toHexString(),
+        restaurantId: fav.restaurantId.toHexString(),
+        restaurant: rest
+          ? {
+              ...rest,
+              id: rest._id.toHexString(),
+              image: rest.logo ?? null,
+              city: rest.address?.city ?? null,
+              address: rest.address?.street ?? null,
+              phone: rest.contact?.phone ?? null,
+              email: rest.contact?.email ?? null,
+            }
+          : null,
+      };
+    });
+
     res.status(200).json({
       success: true,
-      count: favorites.length,
-      favorites,
+      count: serialized.length,
+      favorites: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -129,9 +156,12 @@ export const checkFavorite = async (
       restaurantId,
     });
 
+    const isFavorite = Boolean(favorite);
+
     res.status(200).json({
       success: true,
-      isFavorite: Boolean(favorite),
+      isFavorite,
+      data: { isFavorite },
     });
   } catch (error) {
     next(error);

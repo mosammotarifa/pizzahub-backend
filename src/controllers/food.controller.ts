@@ -33,6 +33,92 @@ const buildFoodSearchFilter = (q?: string): Filter<Food> =>
       }
     : {};
 
+const resolveImages = (
+  images?: string[],
+  image?: string | null,
+): string[] | undefined => {
+  if (images !== undefined) return images;
+  if (image !== undefined) return image ? [image] : [];
+  return undefined;
+};
+
+const hydrateFoods = async (foods: Food[]) => {
+  if (foods.length === 0) return [];
+
+  const menuCategoryIdMap = new Map<string, ObjectId>();
+  const restaurantIdMap = new Map<string, ObjectId>();
+
+  for (const food of foods) {
+    if (food.menuCategoryId) {
+      menuCategoryIdMap.set(
+        food.menuCategoryId.toHexString(),
+        food.menuCategoryId,
+      );
+    }
+    restaurantIdMap.set(food.restaurantId.toHexString(), food.restaurantId);
+  }
+
+  const [menuCategories, restaurants] = await Promise.all([
+    menuCategoryIdMap.size > 0
+      ? db
+          .collection<MenuCategory>("menuCategories")
+          .find(
+            { _id: { $in: Array.from(menuCategoryIdMap.values()) } },
+            { projection: { _id: 1, name: 1 } },
+          )
+          .toArray()
+      : Promise.resolve([]),
+    restaurantIdMap.size > 0
+      ? db
+          .collection<Restaurant>("restaurants")
+          .find(
+            { _id: { $in: Array.from(restaurantIdMap.values()) } },
+            { projection: { _id: 1, name: 1, isOpen: 1, "address.city": 1 } },
+          )
+          .toArray()
+      : Promise.resolve([]),
+  ]);
+
+  const categoriesById = new Map(
+    menuCategories.map((cat) => [
+      cat._id.toHexString(),
+      { id: cat._id.toHexString(), name: cat.name },
+    ]),
+  );
+
+  const restaurantsById = new Map(
+    restaurants.map((rest) => [
+      rest._id.toHexString(),
+      {
+        id: rest._id.toHexString(),
+        name: rest.name,
+        isOpen: rest.isOpen,
+        city: rest.address?.city ?? null,
+      },
+    ]),
+  );
+
+  return foods.map((food) => {
+    const menuCategoryId = food.menuCategoryId
+      ? food.menuCategoryId.toHexString()
+      : null;
+    const restaurantId = food.restaurantId.toHexString();
+
+    return {
+      ...food,
+      id: food._id.toHexString(),
+      restaurantId,
+      menuCategoryId,
+      image: food.images[0] ?? null,
+      discountPrice: food.discountPrice ?? null,
+      menuCategory: menuCategoryId
+        ? (categoriesById.get(menuCategoryId) ?? null)
+        : null,
+      restaurant: restaurantsById.get(restaurantId) ?? null,
+    };
+  });
+};
+
 const paginateFoods = async (
   res: Response,
   filter: Filter<Food>,
@@ -42,7 +128,7 @@ const paginateFoods = async (
   const skip = (page - 1) * limit;
   const foodsCollection = db.collection<Food>("foods");
 
-  const [foods, total] = await Promise.all([
+  const [rawFoods, total] = await Promise.all([
     foodsCollection
       .find(filter)
       .sort({ createdAt: -1 })
@@ -52,11 +138,16 @@ const paginateFoods = async (
     foodsCollection.countDocuments(filter),
   ]);
 
+  const foods = await hydrateFoods(rawFoods);
+  const pagination = buildPagination(total, page, limit);
+
   res.status(200).json({
     success: true,
     count: foods.length,
     foods,
-    pagination: buildPagination(total, page, limit),
+    data: foods,
+    pagination,
+    meta: pagination,
   });
 };
 
@@ -156,33 +247,46 @@ export const createFood = async (
     });
     if (!restaurant) return;
 
-    const menuCategory = await db
-      .collection<MenuCategory>("menuCategories")
-      .findOne({
-        _id: new ObjectId(data.menuCategoryId),
-        restaurantId: restaurant._id,
-        isActive: true,
-      });
+    let menuCategoryId: ObjectId | null = null;
+    if (data.menuCategoryId) {
+      const menuCategory = await db
+        .collection<MenuCategory>("menuCategories")
+        .findOne({
+          _id: new ObjectId(data.menuCategoryId),
+          restaurantId: restaurant._id,
+          isActive: true,
+        });
 
-    if (!menuCategory) {
-      res.status(404).json({
-        success: false,
-        message: "Active menu category not found",
-      });
-      return;
+      if (!menuCategory) {
+        res.status(404).json({
+          success: false,
+          message: "Active menu category not found",
+        });
+        return;
+      }
+
+      menuCategoryId = menuCategory._id;
     }
+
+    const images = resolveImages(
+      data.images.length > 0 ? data.images : undefined,
+      data.image,
+    ) ?? [];
 
     const now = new Date();
     const food: Food = {
       _id: new ObjectId(),
       restaurantId: restaurant._id,
-      menuCategoryId: menuCategory._id,
+      menuCategoryId,
       name: data.name,
       description: data.description,
-      images: data.images,
+      images,
       price: data.price,
+      ...(data.discountPrice !== undefined && data.discountPrice !== null
+        ? { discountPrice: data.discountPrice }
+        : {}),
       variants: data.variants,
-      isAvailable: true,
+      isAvailable: data.isAvailable,
       isDeleted: false,
       preparationTime: data.preparationTime,
       createdAt: now,
@@ -190,11 +294,13 @@ export const createFood = async (
     };
 
     await db.collection<Food>("foods").insertOne(food);
+    const [serialized] = await hydrateFoods([food]);
 
     res.status(201).json({
       success: true,
       message: "Food created successfully",
-      food,
+      food: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -231,6 +337,7 @@ export const getFoodsByRestaurant = async (
       return;
     }
 
+    const searchTerm = query.q ?? query.search;
     const filter: Filter<Food> = {
       restaurantId: restaurant._id,
       isAvailable: true,
@@ -238,7 +345,7 @@ export const getFoodsByRestaurant = async (
       ...(query.menuCategoryId !== undefined
         ? { menuCategoryId: new ObjectId(query.menuCategoryId) }
         : {}),
-      ...buildFoodSearchFilter(query.q),
+      ...buildFoodSearchFilter(searchTerm),
     };
 
     await paginateFoods(res, filter, query.page, query.limit);
@@ -283,9 +390,12 @@ export const getFoodById = async (
       return;
     }
 
+    const [serialized] = await hydrateFoods([food]);
+
     res.status(200).json({
       success: true,
-      food,
+      food: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -307,6 +417,7 @@ export const getMyFoods = async (
     const restaurant = await findOwnerRestaurant(userId, res);
     if (!restaurant) return;
 
+    const searchTerm = query.q ?? query.search;
     const filter: Filter<Food> = {
       restaurantId: restaurant._id,
       isDeleted: false,
@@ -316,7 +427,7 @@ export const getMyFoods = async (
       ...(query.isAvailable !== undefined
         ? { isAvailable: query.isAvailable }
         : {}),
-      ...buildFoodSearchFilter(query.q),
+      ...buildFoodSearchFilter(searchTerm),
     };
 
     await paginateFoods(res, filter, query.page, query.limit);
@@ -345,13 +456,20 @@ export const updateFood = async (
     });
     if (!restaurant) return;
 
-    const { menuCategoryId, ...restFields } = data;
+    const { menuCategoryId, image, images, ...restFields } = data;
     const updateData: Partial<Food> = {
       ...restFields,
       updatedAt: new Date(),
     };
 
-    if (menuCategoryId !== undefined) {
+    const resolvedImages = resolveImages(images, image);
+    if (resolvedImages !== undefined) {
+      updateData.images = resolvedImages;
+    }
+
+    if (menuCategoryId === null) {
+      updateData.menuCategoryId = null;
+    } else if (menuCategoryId !== undefined) {
       const menuCategory = await db
         .collection<MenuCategory>("menuCategories")
         .findOne({
@@ -389,10 +507,13 @@ export const updateFood = async (
       return;
     }
 
+    const [serialized] = await hydrateFoods([result]);
+
     res.status(200).json({
       success: true,
       message: "Food updated successfully",
-      food: result,
+      food: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -419,7 +540,7 @@ export const updateFoodAvailability = async (
     });
     if (!restaurant) return;
 
-    const result = await db.collection<Food>("foods").updateOne(
+    const result = await db.collection<Food>("foods").findOneAndUpdate(
       {
         _id: foodId,
         restaurantId: restaurant._id,
@@ -431,9 +552,10 @@ export const updateFoodAvailability = async (
           updatedAt: new Date(),
         },
       },
+      { returnDocument: "after" },
     );
 
-    if (result.matchedCount === 0) {
+    if (!result) {
       res.status(404).json({
         success: false,
         message: "Food not found",
@@ -441,9 +563,13 @@ export const updateFoodAvailability = async (
       return;
     }
 
+    const [serialized] = await hydrateFoods([result]);
+
     res.status(200).json({
       success: true,
       message: `Food ${data.isAvailable ? "activated" : "deactivated"} successfully`,
+      food: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -510,7 +636,7 @@ export const getDeletedFoods = async (
     const restaurant = await findOwnerRestaurant(userId, res);
     if (!restaurant) return;
 
-    const foods = await db
+    const rawFoods = await db
       .collection<Food>("foods")
       .find({
         restaurantId: restaurant._id,
@@ -519,10 +645,13 @@ export const getDeletedFoods = async (
       .sort({ updatedAt: -1 })
       .toArray();
 
+    const foods = await hydrateFoods(rawFoods);
+
     res.status(200).json({
       success: true,
       count: foods.length,
       foods,
+      data: foods,
     });
   } catch (error) {
     next(error);
@@ -598,12 +727,13 @@ export const getFoodsByMenuCategory = async (
       return;
     }
 
+    const searchTerm = query.q ?? query.search;
     const filter: Filter<Food> = {
       menuCategoryId: menuCategory._id,
       restaurantId: restaurant._id,
       isAvailable: true,
       isDeleted: false,
-      ...buildFoodSearchFilter(query.q),
+      ...buildFoodSearchFilter(searchTerm),
     };
 
     await paginateFoods(res, filter, query.page, query.limit);
@@ -621,6 +751,7 @@ export const getAllFoodsForAdmin = async (
     const query = parseQuery(listAdminFoodsQuerySchema, req, res);
     if (!query) return;
 
+    const searchTerm = query.q ?? query.search;
     const filter: Filter<Food> = {
       ...(query.restaurantId !== undefined
         ? { restaurantId: new ObjectId(query.restaurantId) }
@@ -631,7 +762,7 @@ export const getAllFoodsForAdmin = async (
       ...(query.isDeleted !== undefined
         ? { isDeleted: query.isDeleted }
         : {}),
-      ...buildFoodSearchFilter(query.q),
+      ...buildFoodSearchFilter(searchTerm),
     };
 
     await paginateFoods(res, filter, query.page, query.limit);
@@ -652,7 +783,7 @@ export const updateFoodStatusForAdmin = async (
     const data = parseBody(updateFoodAvailabilitySchema, req, res);
     if (!data) return;
 
-    const result = await db.collection<Food>("foods").updateOne(
+    const result = await db.collection<Food>("foods").findOneAndUpdate(
       {
         _id: foodId,
         isDeleted: false,
@@ -663,9 +794,10 @@ export const updateFoodStatusForAdmin = async (
           updatedAt: new Date(),
         },
       },
+      { returnDocument: "after" },
     );
 
-    if (result.matchedCount === 0) {
+    if (!result) {
       res.status(404).json({
         success: false,
         message: "Food not found",
@@ -673,9 +805,13 @@ export const updateFoodStatusForAdmin = async (
       return;
     }
 
+    const [serialized] = await hydrateFoods([result]);
+
     res.status(200).json({
       success: true,
       message: "Food availability updated successfully",
+      food: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);

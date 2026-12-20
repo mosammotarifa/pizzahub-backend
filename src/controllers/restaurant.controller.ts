@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { Request, Response, NextFunction } from "express";
 import { ObjectId, type Filter } from "mongodb";
 import { db } from "../config/db.js";
@@ -12,6 +13,7 @@ import {
   parseBody,
   parseQuery,
   requireUserId,
+  slugify,
 } from "../utils/request.js";
 import { findOwnerRestaurant } from "../utils/restaurant.js";
 import {
@@ -21,9 +23,26 @@ import {
   updateRestaurantApprovalSchema,
   updateRestaurantSchema,
   updateRestaurantStatusSchema,
+  type CreateRestaurantInput,
+  type UpdateRestaurantInput,
 } from "../validators/restaurant.validator.js";
 
-const hydrateRestaurants = async (restaurants: Restaurant[]) => {
+const resolveCategoryIds = (
+  data: Pick<CreateRestaurantInput | UpdateRestaurantInput, "categoryIds" | "categoryId">,
+): ObjectId[] | undefined => {
+  if (data.categoryIds !== undefined) {
+    return data.categoryIds.map((id) => new ObjectId(id));
+  }
+  if (data.categoryId !== undefined) {
+    return data.categoryId ? [new ObjectId(data.categoryId)] : [];
+  }
+  return undefined;
+};
+
+const hydrateRestaurants = async (
+  restaurants: Restaurant[],
+  options: { includeOwner?: boolean } = {},
+) => {
   if (restaurants.length === 0) {
     return [];
   }
@@ -37,7 +56,13 @@ const hydrateRestaurants = async (restaurants: Restaurant[]) => {
   }
   const uniqueCategoryIds = Array.from(categoryIdMap.values());
 
-  const [ratingRows, categories] = await Promise.all([
+  const ownerObjectIds = options.includeOwner
+    ? Array.from(new Set(restaurants.map((r) => r.ownerId)))
+        .filter((id) => ObjectId.isValid(id))
+        .map((id) => new ObjectId(id))
+    : [];
+
+  const [ratingRows, categories, owners] = await Promise.all([
     db
       .collection<Review>("reviews")
       .aggregate<{
@@ -64,6 +89,15 @@ const hydrateRestaurants = async (restaurants: Restaurant[]) => {
           )
           .toArray()
       : Promise.resolve([]),
+    ownerObjectIds.length > 0
+      ? db
+          .collection<{ _id: ObjectId; name?: string; email?: string }>("user")
+          .find(
+            { _id: { $in: ownerObjectIds } },
+            { projection: { _id: 1, name: 1, email: 1 } },
+          )
+          .toArray()
+      : Promise.resolve([]),
   ]);
 
   const ratingsByRestaurant = new Map(
@@ -77,21 +111,67 @@ const hydrateRestaurants = async (restaurants: Restaurant[]) => {
   );
 
   const categoriesById = new Map(
-    categories.map((category) => [category._id.toHexString(), category]),
+    categories.map((category) => [
+      category._id.toHexString(),
+      {
+        id: category._id.toHexString(),
+        _id: category._id,
+        name: category.name,
+        slug: category.slug,
+        image: category.image,
+      },
+    ]),
   );
 
-  return restaurants.map((restaurant) => ({
-    ...restaurant,
-    categories: restaurant.categoryIds
+  const ownersById = new Map(
+    owners.map((owner) => [
+      owner._id.toHexString(),
+      {
+        id: owner._id.toHexString(),
+        name: owner.name ?? "Owner",
+        email: owner.email ?? "",
+      },
+    ]),
+  );
+
+  return restaurants.map((restaurant) => {
+    const hydratedCategories = restaurant.categoryIds
       .map((id) => categoriesById.get(id.toHexString()))
       .filter((category): category is NonNullable<typeof category> =>
         Boolean(category),
-      ),
-    ratingSummary: ratingsByRestaurant.get(restaurant._id.toHexString()) ?? {
+      );
+    const ratingSummary = ratingsByRestaurant.get(
+      restaurant._id.toHexString(),
+    ) ?? {
       averageRating: 0,
       totalReviews: 0,
-    },
-  }));
+    };
+    const primaryCategory = hydratedCategories[0] ?? null;
+
+    return {
+      ...restaurant,
+      id: restaurant._id.toHexString(),
+      image: restaurant.logo ?? null,
+      phone: restaurant.contact.phone,
+      email: restaurant.contact.email,
+      address: restaurant.address.street,
+      city: restaurant.address.city,
+      area: restaurant.address.area,
+      postalCode: restaurant.address.postalCode,
+      addressDetails: restaurant.address,
+      categoryId: primaryCategory?.id ?? restaurant.categoryIds[0]?.toHexString() ?? null,
+      category: primaryCategory
+        ? { id: primaryCategory.id, name: primaryCategory.name }
+        : null,
+      categories: hydratedCategories,
+      averageRating: ratingSummary.averageRating,
+      totalReviews: ratingSummary.totalReviews,
+      ratingSummary,
+      ...(options.includeOwner
+        ? { owner: ownersById.get(restaurant.ownerId) ?? null }
+        : {}),
+    };
+  });
 };
 
 export const createRestaurant = async (
@@ -108,9 +188,13 @@ export const createRestaurant = async (
 
     const restaurants = db.collection<Restaurant>("restaurants");
 
+    const baseSlug =
+      data.slug ?? (slugify(data.name).slice(0, 90) || "restaurant");
+    const candidateSlug = baseSlug.length >= 2 ? baseSlug : `${baseSlug}-hub`;
+
     const [existingOwnerRestaurant, existingSlug] = await Promise.all([
       restaurants.findOne({ ownerId: userId }),
-      restaurants.findOne({ slug: data.slug }),
+      restaurants.findOne({ slug: candidateSlug }),
     ]);
 
     if (existingOwnerRestaurant) {
@@ -121,7 +205,7 @@ export const createRestaurant = async (
       return;
     }
 
-    if (existingSlug) {
+    if (existingSlug && data.slug !== undefined) {
       res.status(409).json({
         success: false,
         message: "Restaurant slug already exists",
@@ -129,18 +213,49 @@ export const createRestaurant = async (
       return;
     }
 
+    const slug = existingSlug
+      ? `${candidateSlug}-${randomBytes(2).toString("hex")}`
+      : candidateSlug;
+
+    const resolvedAddress =
+      typeof data.address === "string"
+        ? {
+            street: data.address,
+            city: data.city ?? "",
+            area: data.area ?? "",
+            postalCode: data.postalCode ?? "",
+          }
+        : {
+            street: data.address.street,
+            city: data.address.city,
+            area: data.address.area ?? data.area ?? "",
+            postalCode: data.address.postalCode ?? data.postalCode ?? "",
+          };
+
+    const resolvedContact = {
+      phone: data.contact?.phone ?? data.phone ?? "",
+      email: data.contact?.email ?? data.email ?? req.user?.email ?? "",
+    };
+
     const now = new Date();
     const restaurant: Restaurant = {
       _id: new ObjectId(),
       ownerId: userId,
       name: data.name,
-      slug: data.slug,
-      description: data.description,
-      logo: data.logo ?? null,
+      slug,
+      description: data.description ?? "",
+      logo: data.logo ?? data.image ?? null,
       coverImage: data.coverImage ?? null,
-      categoryIds: data.categoryIds.map((id) => new ObjectId(id)),
-      contact: data.contact,
-      address: data.address,
+      categoryIds: resolveCategoryIds(data) ?? [],
+      contact: resolvedContact,
+      address: resolvedAddress,
+      ...(data.deliveryFee !== undefined ? { deliveryFee: data.deliveryFee } : {}),
+      ...(data.minOrderAmount !== undefined
+        ? { minOrderAmount: data.minOrderAmount }
+        : {}),
+      ...(data.estimatedDeliveryTime !== undefined
+        ? { estimatedDeliveryTime: data.estimatedDeliveryTime }
+        : {}),
       approvalStatus: "pending",
       isOpen: false,
       createdAt: now,
@@ -148,11 +263,13 @@ export const createRestaurant = async (
     };
 
     await restaurants.insertOne(restaurant);
+    const [serialized] = await hydrateRestaurants([restaurant]);
 
     res.status(201).json({
       success: true,
       message: "Restaurant submitted for approval",
-      restaurant,
+      restaurant: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -171,9 +288,12 @@ export const getMyRestaurant = async (
     const restaurant = await findOwnerRestaurant(userId, res);
     if (!restaurant) return;
 
+    const [serialized] = await hydrateRestaurants([restaurant]);
+
     res.status(200).json({
       success: true,
-      restaurant,
+      restaurant: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -192,21 +312,63 @@ export const updateMyRestaurant = async (
     const data = parseBody(updateRestaurantSchema, req, res);
     if (!data) return;
 
-    const { categoryIds, ...restFields } = data;
-    const updateData: Partial<Restaurant> = {
-      ...restFields,
+    const setFields: Record<string, unknown> = {
       updatedAt: new Date(),
     };
 
-    if (categoryIds !== undefined) {
-      updateData.categoryIds = categoryIds.map((id) => new ObjectId(id));
+    if (data.name !== undefined) setFields.name = data.name;
+    if (data.description !== undefined) setFields.description = data.description;
+
+    const resolvedLogo = data.logo !== undefined ? data.logo : data.image;
+    if (resolvedLogo !== undefined) setFields.logo = resolvedLogo;
+    if (data.coverImage !== undefined) setFields.coverImage = data.coverImage;
+
+    const resolvedCategories = resolveCategoryIds(data);
+    if (resolvedCategories !== undefined) {
+      setFields.categoryIds = resolvedCategories;
+    }
+
+    const phone = data.contact?.phone ?? data.phone;
+    const email = data.contact?.email ?? data.email;
+    if (phone !== undefined) setFields["contact.phone"] = phone;
+    if (email !== undefined) setFields["contact.email"] = email;
+
+    if (typeof data.address === "string") {
+      setFields["address.street"] = data.address;
+    } else if (data.address !== undefined) {
+      if (data.address.street !== undefined) {
+        setFields["address.street"] = data.address.street;
+      }
+      if (data.address.city !== undefined) {
+        setFields["address.city"] = data.address.city;
+      }
+      if (data.address.area !== undefined) {
+        setFields["address.area"] = data.address.area;
+      }
+      if (data.address.postalCode !== undefined) {
+        setFields["address.postalCode"] = data.address.postalCode;
+      }
+    }
+
+    if (data.city !== undefined) setFields["address.city"] = data.city;
+    if (data.area !== undefined) setFields["address.area"] = data.area;
+    if (data.postalCode !== undefined) {
+      setFields["address.postalCode"] = data.postalCode;
+    }
+
+    if (data.deliveryFee !== undefined) setFields.deliveryFee = data.deliveryFee;
+    if (data.minOrderAmount !== undefined) {
+      setFields.minOrderAmount = data.minOrderAmount;
+    }
+    if (data.estimatedDeliveryTime !== undefined) {
+      setFields.estimatedDeliveryTime = data.estimatedDeliveryTime;
     }
 
     const result = await db
       .collection<Restaurant>("restaurants")
       .findOneAndUpdate(
         { ownerId: userId },
-        { $set: updateData },
+        { $set: setFields },
         { returnDocument: "after" },
       );
 
@@ -218,10 +380,13 @@ export const updateMyRestaurant = async (
       return;
     }
 
+    const [serialized] = await hydrateRestaurants([result]);
+
     res.status(200).json({
       success: true,
       message: "Restaurant updated successfully",
-      restaurant: result,
+      restaurant: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -237,7 +402,8 @@ export const getAllRestaurants = async (
     const query = parseQuery(listPublicRestaurantsQuerySchema, req, res);
     if (!query) return;
 
-    const { page, limit, q, categoryId, city, isOpen } = query;
+    const { page, limit, categoryId, city, isOpen } = query;
+    const searchTerm = query.q ?? query.search;
     const skip = (page - 1) * limit;
 
     const filter: Filter<Restaurant> = {
@@ -247,13 +413,13 @@ export const getAllRestaurants = async (
         ? { "address.city": { $regex: `^${escapeRegex(city)}$`, $options: "i" } }
         : {}),
       ...(isOpen !== undefined ? { isOpen } : {}),
-      ...(q !== undefined
+      ...(searchTerm !== undefined
         ? {
             $or: [
-              { name: buildRegexFilter(q) },
-              { description: buildRegexFilter(q) },
-              { "address.area": buildRegexFilter(q) },
-              { "address.city": buildRegexFilter(q) },
+              { name: buildRegexFilter(searchTerm) },
+              { description: buildRegexFilter(searchTerm) },
+              { "address.area": buildRegexFilter(searchTerm) },
+              { "address.city": buildRegexFilter(searchTerm) },
             ],
           }
         : {}),
@@ -272,12 +438,15 @@ export const getAllRestaurants = async (
     ]);
 
     const restaurants = await hydrateRestaurants(result);
+    const pagination = buildPagination(total, page, limit);
 
     res.status(200).json({
       success: true,
       count: restaurants.length,
       restaurants,
-      pagination: buildPagination(total, page, limit),
+      data: restaurants,
+      pagination,
+      meta: pagination,
     });
   } catch (error) {
     next(error);
@@ -311,6 +480,7 @@ export const getRestaurantById = async (
     res.status(200).json({
       success: true,
       restaurant: hydratedRestaurant,
+      data: hydratedRestaurant,
     });
   } catch (error) {
     next(error);
@@ -353,10 +523,13 @@ export const updateRestaurantStatus = async (
       return;
     }
 
+    const [serialized] = await hydrateRestaurants([result]);
+
     res.status(200).json({
       success: true,
       message: `Restaurant ${data.isOpen ? "opened" : "closed"} successfully`,
-      restaurant: result,
+      restaurant: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -372,18 +545,19 @@ export const getAllRestaurantsForAdmin = async (
     const query = parseQuery(listAdminRestaurantsQuerySchema, req, res);
     if (!query) return;
 
-    const { page, limit, q, approvalStatus } = query;
+    const { page, limit, approvalStatus } = query;
+    const searchTerm = query.q ?? query.search;
     const skip = (page - 1) * limit;
 
     const filter: Filter<Restaurant> = {
       ...(approvalStatus !== undefined ? { approvalStatus } : {}),
-      ...(q !== undefined
+      ...(searchTerm !== undefined
         ? {
             $or: [
-              { name: buildRegexFilter(q) },
-              { slug: buildRegexFilter(q) },
-              { "contact.email": buildRegexFilter(q) },
-              { "address.city": buildRegexFilter(q) },
+              { name: buildRegexFilter(searchTerm) },
+              { slug: buildRegexFilter(searchTerm) },
+              { "contact.email": buildRegexFilter(searchTerm) },
+              { "address.city": buildRegexFilter(searchTerm) },
             ],
           }
         : {}),
@@ -401,11 +575,16 @@ export const getAllRestaurantsForAdmin = async (
       restaurantsCollection.countDocuments(filter),
     ]);
 
+    const restaurants = await hydrateRestaurants(result, { includeOwner: true });
+    const pagination = buildPagination(total, page, limit);
+
     res.status(200).json({
       success: true,
-      count: result.length,
-      restaurants: result,
-      pagination: buildPagination(total, page, limit),
+      count: restaurants.length,
+      restaurants,
+      data: restaurants,
+      pagination,
+      meta: pagination,
     });
   } catch (error) {
     next(error);
@@ -446,10 +625,15 @@ export const updateRestaurantApproval = async (
       return;
     }
 
+    const [serialized] = await hydrateRestaurants([result], {
+      includeOwner: true,
+    });
+
     res.status(200).json({
       success: true,
       message: `Restaurant ${data.approvalStatus} successfully`,
-      restaurant: result,
+      restaurant: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -477,9 +661,14 @@ export const getRestaurantByIdForAdmin = async (
       return;
     }
 
+    const [serialized] = await hydrateRestaurants([restaurant], {
+      includeOwner: true,
+    });
+
     res.status(200).json({
       success: true,
-      restaurant,
+      restaurant: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);

@@ -1,36 +1,36 @@
 import { z } from "zod";
-import {
-  booleanQuerySchema,
-  paginationQueryFields,
-  phoneSchema,
-} from "./common.validator.js";
+import { booleanQuerySchema, paginationQueryFields } from "./common.validator.js";
+
+const flexibleAddressPhoneSchema = z.preprocess(
+  (value) => (value === "" ? undefined : value),
+  z
+    .string()
+    .trim()
+    .min(7, "Phone number must be at least 7 characters")
+    .max(30, "Phone number cannot exceed 30 characters")
+    .regex(/^[+\d\s().-]+$/, "Enter a valid phone number")
+    .optional(),
+);
+
+const optionalTrimmedString = (max: number) =>
+  z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.string().trim().max(max).optional(),
+  );
 
 const addressFields = {
-  label: z
-    .string()
-    .trim()
-    .min(2, "Label must be at least 2 characters")
-    .max(30, "Label cannot exceed 30 characters"),
-
-  recipientName: z
-    .string()
-    .trim()
-    .min(2, "Recipient name must be at least 2 characters")
-    .max(80, "Recipient name cannot exceed 80 characters"),
-
-  phone: phoneSchema,
+  label: optionalTrimmedString(50),
+  recipientName: optionalTrimmedString(80),
+  phone: flexibleAddressPhoneSchema,
 
   street: z
     .string()
     .trim()
     .min(3, "Street must be at least 3 characters")
-    .max(200, "Street cannot exceed 200 characters"),
+    .max(250, "Street cannot exceed 250 characters"),
 
-  area: z
-    .string()
-    .trim()
-    .min(2, "Area must be at least 2 characters")
-    .max(100, "Area cannot exceed 100 characters"),
+  apartment: optionalTrimmedString(100),
+  area: optionalTrimmedString(100),
 
   city: z
     .string()
@@ -38,11 +38,10 @@ const addressFields = {
     .min(2, "City must be at least 2 characters")
     .max(100, "City cannot exceed 100 characters"),
 
-  postalCode: z
-    .string()
-    .trim()
-    .min(3, "Postal code must be at least 3 characters")
-    .max(12, "Postal code cannot exceed 12 characters"),
+  state: optionalTrimmedString(100),
+  postalCode: optionalTrimmedString(20),
+  country: optionalTrimmedString(80),
+  instructions: optionalTrimmedString(300),
 
   isDefault: z.boolean().optional(),
 };

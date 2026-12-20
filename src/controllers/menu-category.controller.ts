@@ -16,6 +16,12 @@ import {
   updateMenuCategoryStatusSchema,
 } from "../validators/menu-category.validator.js";
 
+const serializeMenuCategory = (menuCategory: MenuCategory) => ({
+  ...menuCategory,
+  id: menuCategory._id.toHexString(),
+  restaurantId: menuCategory.restaurantId.toHexString(),
+});
+
 export const createMenuCategory = async (
   req: Request,
   res: Response,
@@ -61,11 +67,13 @@ export const createMenuCategory = async (
     };
 
     await menuCategories.insertOne(menuCategory);
+    const serialized = serializeMenuCategory(menuCategory);
 
     res.status(201).json({
       success: true,
       message: "Menu category created successfully",
-      menuCategory,
+      menuCategory: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -90,10 +98,13 @@ export const getMyMenuCategories = async (
       .sort({ sortOrder: 1, createdAt: 1 })
       .toArray();
 
+    const serialized = result.map(serializeMenuCategory);
+
     res.status(200).json({
       success: true,
-      count: result.length,
-      menuCategories: result,
+      count: serialized.length,
+      menuCategories: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -160,10 +171,13 @@ export const updateMenuCategory = async (
       return;
     }
 
+    const serialized = serializeMenuCategory(result);
+
     res.status(200).json({
       success: true,
       message: "Menu category updated successfully",
-      menuCategory: result,
+      menuCategory: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -201,10 +215,13 @@ export const getMenuCategoriesByRestaurant = async (
       .sort({ sortOrder: 1, createdAt: 1 })
       .toArray();
 
+    const serialized = result.map(serializeMenuCategory);
+
     res.status(200).json({
       success: true,
-      count: result.length,
-      menuCategories: result,
+      count: serialized.length,
+      menuCategories: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -231,20 +248,23 @@ export const updateMenuCategoryStatus = async (
     });
     if (!restaurant) return;
 
-    const result = await db.collection<MenuCategory>("menuCategories").updateOne(
-      {
-        _id: categoryId,
-        restaurantId: restaurant._id,
-      },
-      {
-        $set: {
-          isActive: data.isActive,
-          updatedAt: new Date(),
+    const result = await db
+      .collection<MenuCategory>("menuCategories")
+      .findOneAndUpdate(
+        {
+          _id: categoryId,
+          restaurantId: restaurant._id,
         },
-      },
-    );
+        {
+          $set: {
+            isActive: data.isActive,
+            updatedAt: new Date(),
+          },
+        },
+        { returnDocument: "after" },
+      );
 
-    if (result.matchedCount === 0) {
+    if (!result) {
       res.status(404).json({
         success: false,
         message: "Menu category not found",
@@ -252,9 +272,13 @@ export const updateMenuCategoryStatus = async (
       return;
     }
 
+    const serialized = serializeMenuCategory(result);
+
     res.status(200).json({
       success: true,
       message: `Menu category ${data.isActive ? "activated" : "deactivated"} successfully`,
+      menuCategory: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);

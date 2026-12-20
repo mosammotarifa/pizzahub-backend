@@ -5,6 +5,7 @@ import type { Cart, CartItem } from "../types/cart.types.js";
 import type { Food } from "../types/food.types.js";
 import type { Restaurant } from "../types/restaurant.types.js";
 import {
+  getEffectiveFoodPrice,
   getObjectIdParam,
   parseBody,
   requireUserId,
@@ -21,7 +22,7 @@ const resolveFoodUnitPrice = (
   res: Response,
 ): number | null => {
   if (!variantName) {
-    return food.price;
+    return getEffectiveFoodPrice(food);
   }
 
   const variant = food.variants.find((item) => item.name === variantName);
@@ -37,6 +38,98 @@ const resolveFoodUnitPrice = (
   return variant.price;
 };
 
+const hydrateCart = async (cart: Cart | null) => {
+  if (!cart || cart.items.length === 0) {
+    return null;
+  }
+
+  const foodIds = cart.items.map((item) => item.foodId);
+
+  const [foods, restaurant] = await Promise.all([
+    db
+      .collection<Food>("foods")
+      .find({ _id: { $in: foodIds }, isDeleted: false })
+      .toArray(),
+    db.collection<Restaurant>("restaurants").findOne(
+      { _id: cart.restaurantId },
+      {
+        projection: {
+          _id: 1,
+          name: 1,
+          slug: 1,
+          logo: 1,
+          approvalStatus: 1,
+          isOpen: 1,
+          deliveryFee: 1,
+          address: 1,
+        },
+      },
+    ),
+  ]);
+
+  const foodsById = new Map(
+    foods.map((food) => [food._id.toHexString(), food]),
+  );
+
+  const cartItems = cart.items.map((item) => {
+    const food = foodsById.get(item.foodId.toHexString()) ?? null;
+    const foodId = item.foodId.toHexString();
+
+    return {
+      ...item,
+      id: `${foodId}-${item.variantName ?? "default"}`,
+      cartId: cart._id.toHexString(),
+      foodId,
+      price: item.unitPrice,
+      food: food
+        ? {
+            ...food,
+            id: food._id.toHexString(),
+            restaurantId: food.restaurantId.toHexString(),
+            menuCategoryId: food.menuCategoryId
+              ? food.menuCategoryId.toHexString()
+              : null,
+            image: food.images[0] ?? null,
+            discountPrice: food.discountPrice ?? null,
+          }
+        : null,
+      isAvailable: Boolean(food && food.isAvailable),
+      subtotal: item.unitPrice * item.quantity,
+    };
+  });
+
+  const subtotal = cartItems.reduce(
+    (total, item) => total + item.subtotal,
+    0,
+  );
+  const totalItems = cartItems.reduce((sum, item) => sum + item.quantity, 0);
+
+  return {
+    ...cart,
+    id: cart._id.toHexString(),
+    userId: cart.customerId,
+    restaurantId: cart.restaurantId.toHexString(),
+    restaurant: restaurant
+      ? {
+          id: restaurant._id.toHexString(),
+          _id: restaurant._id,
+          name: restaurant.name,
+          slug: restaurant.slug,
+          logo: restaurant.logo ?? null,
+          image: restaurant.logo ?? null,
+          approvalStatus: restaurant.approvalStatus,
+          isOpen: restaurant.isOpen,
+          deliveryFee: restaurant.deliveryFee ?? null,
+          address: restaurant.address,
+        }
+      : null,
+    items: cartItems,
+    subtotal,
+    totalAmount: subtotal,
+    totalItems,
+  };
+};
+
 export const addToCart = async (
   req: Request,
   res: Response,
@@ -49,11 +142,27 @@ export const addToCart = async (
     const data = parseBody(addToCartSchema, req, res);
     if (!data) return;
 
-    const restaurantObjectId = new ObjectId(data.restaurantId);
     const foodObjectId = new ObjectId(data.foodId);
 
+    const food = await db.collection<Food>("foods").findOne({
+      _id: foodObjectId,
+      isAvailable: true,
+      isDeleted: false,
+      ...(data.restaurantId !== undefined
+        ? { restaurantId: new ObjectId(data.restaurantId) }
+        : {}),
+    });
+
+    if (!food) {
+      res.status(404).json({
+        success: false,
+        message: "Food not found or unavailable",
+      });
+      return;
+    }
+
     const restaurant = await db.collection<Restaurant>("restaurants").findOne({
-      _id: restaurantObjectId,
+      _id: food.restaurantId,
       approvalStatus: "approved",
     });
 
@@ -61,21 +170,6 @@ export const addToCart = async (
       res.status(404).json({
         success: false,
         message: "Restaurant not found",
-      });
-      return;
-    }
-
-    const food = await db.collection<Food>("foods").findOne({
-      _id: foodObjectId,
-      restaurantId: restaurant._id,
-      isAvailable: true,
-      isDeleted: false,
-    });
-
-    if (!food) {
-      res.status(404).json({
-        success: false,
-        message: "Food not found or unavailable",
       });
       return;
     }
@@ -91,10 +185,20 @@ export const addToCart = async (
       existingCart.items.length > 0 &&
       !existingCart.restaurantId.equals(restaurant._id)
     ) {
+      const existingRestaurant = await db
+        .collection<Restaurant>("restaurants")
+        .findOne(
+          { _id: existingCart.restaurantId },
+          { projection: { name: 1 } },
+        );
+
+      const message = existingRestaurant?.name
+        ? `Your cart already has items from ${existingRestaurant.name}. You can only order from one restaurant at a time—clear your cart to add items from ${restaurant.name}.`
+        : `You can only order from one restaurant at a time. Clear your cart first to add items from ${restaurant.name}.`;
+
       res.status(409).json({
         success: false,
-        message:
-          "Your cart contains items from another restaurant. Clear your cart first.",
+        message,
       });
       return;
     }
@@ -174,11 +278,13 @@ export const addToCart = async (
     }
 
     const updatedCart = await carts.findOne({ customerId: userId });
+    const hydratedCart = await hydrateCart(updatedCart);
 
     res.status(200).json({
       success: true,
       message: "Food added to cart successfully",
-      cart: updatedCart,
+      cart: hydratedCart,
+      data: hydratedCart,
     });
   } catch (error) {
     next(error);
@@ -198,65 +304,22 @@ export const getMyCart = async (
       customerId: userId,
     });
 
-    if (!cart || cart.items.length === 0) {
+    const hydratedCart = await hydrateCart(cart);
+
+    if (!hydratedCart) {
       res.status(200).json({
         success: true,
         cart: null,
+        data: null,
         message: "Your cart is empty",
       });
       return;
     }
 
-    const foodIds = cart.items.map((item) => item.foodId);
-
-    const [foods, restaurant] = await Promise.all([
-      db
-        .collection<Food>("foods")
-        .find({ _id: { $in: foodIds }, isDeleted: false })
-        .toArray(),
-      db.collection<Restaurant>("restaurants").findOne(
-        { _id: cart.restaurantId },
-        {
-          projection: {
-            _id: 1,
-            name: 1,
-            slug: 1,
-            logo: 1,
-            approvalStatus: 1,
-            isOpen: 1,
-            address: 1,
-          },
-        },
-      ),
-    ]);
-
-    const foodsById = new Map(
-      foods.map((food) => [food._id.toHexString(), food]),
-    );
-
-    const cartItems = cart.items.map((item) => {
-      const food = foodsById.get(item.foodId.toHexString()) ?? null;
-      return {
-        ...item,
-        food,
-        isAvailable: Boolean(food && food.isAvailable),
-        subtotal: item.unitPrice * item.quantity,
-      };
-    });
-
-    const subtotal = cartItems.reduce(
-      (total, item) => total + item.subtotal,
-      0,
-    );
-
     res.status(200).json({
       success: true,
-      cart: {
-        ...cart,
-        restaurant: restaurant ?? null,
-        items: cartItems,
-        subtotal,
-      },
+      cart: hydratedCart,
+      data: hydratedCart,
     });
   } catch (error) {
     next(error);
@@ -350,11 +413,13 @@ export const updateCartItemQuantity = async (
     }
 
     const updatedCart = await carts.findOne({ customerId: userId });
+    const hydratedCart = await hydrateCart(updatedCart);
 
     res.status(200).json({
       success: true,
       message: "Cart quantity updated",
-      cart: updatedCart,
+      cart: hydratedCart,
+      data: hydratedCart,
     });
   } catch (error) {
     next(error);
@@ -437,10 +502,13 @@ export const removeCartItem = async (
       cart = null;
     }
 
+    const hydratedCart = await hydrateCart(cart);
+
     res.status(200).json({
       success: true,
       message: "Item removed from cart",
-      cart,
+      cart: hydratedCart,
+      data: hydratedCart,
     });
   } catch (error) {
     next(error);
@@ -471,6 +539,8 @@ export const clearCart = async (
     res.status(200).json({
       success: true,
       message: "Cart cleared successfully",
+      cart: null,
+      data: null,
     });
   } catch (error) {
     next(error);
@@ -538,7 +608,7 @@ export const validateCart = async (
         continue;
       }
 
-      let currentPrice = food.price;
+      let currentPrice = getEffectiveFoodPrice(food);
 
       if (item.variantName) {
         const variant = food.variants.find(
@@ -562,21 +632,39 @@ export const validateCart = async (
       subtotal += currentPrice * item.quantity;
     }
 
+    const hydratedCart = await hydrateCart(cart);
+
     if (issues.length > 0) {
+      const payload = {
+        isValid: false,
+        valid: false,
+        issues,
+        errors: issues,
+        currentSubtotal: subtotal,
+        subtotal,
+        cart: hydratedCart,
+      };
       res.status(200).json({
         success: true,
-        isValid: false,
-        issues,
-        currentSubtotal: subtotal,
+        ...payload,
+        data: payload,
         message: "Please review your cart before checkout",
       });
       return;
     }
 
+    const payload = {
+      isValid: true,
+      valid: true,
+      issues: [],
+      subtotal,
+      cart: hydratedCart,
+    };
+
     res.status(200).json({
       success: true,
-      isValid: true,
-      subtotal,
+      ...payload,
+      data: payload,
       message: "Cart is valid and ready for checkout",
     });
   } catch (error) {

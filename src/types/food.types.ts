@@ -1,4 +1,3 @@
-
 import type { ObjectId } from "mongodb";
 
 export interface FoodVariant {
@@ -10,18 +9,19 @@ export interface Food {
   _id: ObjectId;
 
   restaurantId: ObjectId;
-  menuCategoryId: ObjectId;
+  menuCategoryId: ObjectId | null;
 
   name: string;
   description: string;
   images: string[];
 
   price: number;
+  discountPrice?: number | null;
   variants: FoodVariant[];
 
   isAvailable: boolean;
   isDeleted: boolean;
-  preparationTime: number;
+  preparationTime: string | number;
 
   createdAt: Date;
   updatedAt: Date;

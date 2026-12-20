@@ -38,6 +38,13 @@ const envSchema = z.object({
     emptyToUndefined,
     z.string().trim().min(1).optional(),
   ),
+  STRIPE_CURRENCY: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() !== "" ? value.trim().toLowerCase() : undefined),
+    z
+      .string()
+      .regex(/^[a-z]{3}$/, "STRIPE_CURRENCY must be a 3-letter ISO currency code")
+      .default("usd"),
+  ),
   DELIVERY_FEE: z.preprocess(
     emptyToUndefined,
     z.coerce

@@ -23,8 +23,12 @@ const listReviews = async (
   baseFilter: Filter<Review>,
 ): Promise<{
   reviews: Array<
-    Review & {
+    Omit<Review, "restaurantId" | "orderId"> & {
+      id: string;
+      restaurantId: string;
+      orderId: string;
       customer: { id: string; name: string; image: string | null } | null;
+      restaurant: { id: string; name: string; image: string | null } | null;
     }
   >;
   pagination: ReturnType<typeof buildPagination>;
@@ -58,9 +62,18 @@ const listReviews = async (
     .filter((id) => ObjectId.isValid(id))
     .map((id) => new ObjectId(id));
 
-  const users =
+  const restaurantIds = Array.from(
+    new Map(
+      reviews.map((review) => [
+        review.restaurantId.toHexString(),
+        review.restaurantId,
+      ]),
+    ).values(),
+  );
+
+  const [users, restaurants] = await Promise.all([
     customerObjectIds.length > 0
-      ? await db
+      ? db
           .collection<{ _id: ObjectId; name?: string; image?: string | null }>(
             "user",
           )
@@ -69,7 +82,17 @@ const listReviews = async (
             { projection: { _id: 1, name: 1, image: 1 } },
           )
           .toArray()
-      : [];
+      : Promise.resolve([]),
+    restaurantIds.length > 0
+      ? db
+          .collection<Restaurant>("restaurants")
+          .find(
+            { _id: { $in: restaurantIds } },
+            { projection: { _id: 1, name: 1, logo: 1 } },
+          )
+          .toArray()
+      : Promise.resolve([]),
+  ]);
 
   const usersById = new Map(
     users.map((user) => [
@@ -82,11 +105,28 @@ const listReviews = async (
     ]),
   );
 
+  const restaurantsById = new Map(
+    restaurants.map((restaurant) => [
+      restaurant._id.toHexString(),
+      {
+        id: restaurant._id.toHexString(),
+        name: restaurant.name,
+        image: restaurant.logo ?? null,
+      },
+    ]),
+  );
+
+  const reviewsData = reviews.map((review) => ({
+    ...review,
+    id: review._id.toHexString(),
+    restaurantId: review.restaurantId.toHexString(),
+    orderId: review.orderId.toHexString(),
+    customer: usersById.get(review.customerId) ?? null,
+    restaurant: restaurantsById.get(review.restaurantId.toHexString()) ?? null,
+  }));
+
   return {
-    reviews: reviews.map((review) => ({
-      ...review,
-      customer: usersById.get(review.customerId) ?? null,
-    })),
+    reviews: reviewsData,
     pagination: buildPagination(total, page, limit),
   };
 };
@@ -114,6 +154,17 @@ export const createReview = async (
       res.status(404).json({
         success: false,
         message: "Order not found",
+      });
+      return;
+    }
+
+    if (
+      data.restaurantId !== undefined &&
+      !order.restaurantId.equals(new ObjectId(data.restaurantId))
+    ) {
+      res.status(400).json({
+        success: false,
+        message: "Restaurant does not match the selected order",
       });
       return;
     }
@@ -151,11 +202,18 @@ export const createReview = async (
     };
 
     await reviews.insertOne(review);
+    const serialized = {
+      ...review,
+      id: review._id.toHexString(),
+      restaurantId: review.restaurantId.toHexString(),
+      orderId: review.orderId.toHexString(),
+    };
 
     res.status(201).json({
       success: true,
       message: "Review submitted successfully",
-      review,
+      review: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -218,7 +276,10 @@ export const getRestaurantReviews = async (
           : 0,
         totalReviews: summary?.totalReviews ?? 0,
       },
-      ...listResult,
+      reviews: listResult.reviews,
+      data: listResult.reviews,
+      pagination: listResult.pagination,
+      meta: listResult.pagination,
     });
   } catch (error) {
     next(error);
@@ -239,7 +300,10 @@ export const getMyReviews = async (
 
     res.status(200).json({
       success: true,
-      ...result,
+      reviews: result.reviews,
+      data: result.reviews,
+      pagination: result.pagination,
+      meta: result.pagination,
     });
   } catch (error) {
     next(error);
@@ -283,10 +347,18 @@ export const updateMyReview = async (
       return;
     }
 
+    const serialized = {
+      ...result,
+      id: result._id.toHexString(),
+      restaurantId: result.restaurantId.toHexString(),
+      orderId: result.orderId.toHexString(),
+    };
+
     res.status(200).json({
       success: true,
       message: "Review updated successfully",
-      review: result,
+      review: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -338,7 +410,10 @@ export const getAllReviewsForAdmin = async (
 
     res.status(200).json({
       success: true,
-      ...result,
+      reviews: result.reviews,
+      data: result.reviews,
+      pagination: result.pagination,
+      meta: result.pagination,
     });
   } catch (error) {
     next(error);

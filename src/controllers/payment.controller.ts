@@ -6,6 +6,7 @@ import { env } from "../config/env.js";
 import { stripe } from "../config/stripe.js";
 import type { Order } from "../types/order.types.js";
 import type { Payment } from "../types/payment.types.js";
+import type { Restaurant } from "../types/restaurant.types.js";
 import {
   buildPagination,
   getObjectIdParam,
@@ -46,6 +47,112 @@ const extractMetadataIds = (
   };
 };
 
+const hydratePayments = async (payments: Payment[]) => {
+  if (payments.length === 0) return [];
+
+  const orderIds = Array.from(
+    new Map(payments.map((p) => [p.orderId.toHexString(), p.orderId])).values(),
+  );
+  const customerObjectIds = Array.from(
+    new Set(payments.map((p) => p.customerId)),
+  )
+    .filter((id) => ObjectId.isValid(id))
+    .map((id) => new ObjectId(id));
+
+  const [orders, customers] = await Promise.all([
+    db
+      .collection<Order>("orders")
+      .find(
+        { _id: { $in: orderIds } },
+        {
+          projection: {
+            _id: 1,
+            orderNumber: 1,
+            pricing: 1,
+            orderStatus: 1,
+            restaurantId: 1,
+          },
+        },
+      )
+      .toArray(),
+    customerObjectIds.length > 0
+      ? db
+          .collection<{ _id: ObjectId; name?: string; email?: string }>("user")
+          .find(
+            { _id: { $in: customerObjectIds } },
+            { projection: { _id: 1, name: 1, email: 1 } },
+          )
+          .toArray()
+      : Promise.resolve([]),
+  ]);
+
+  const restaurantIds = Array.from(
+    new Map(
+      orders.map((o) => [o.restaurantId.toHexString(), o.restaurantId]),
+    ).values(),
+  );
+
+  const restaurants =
+    restaurantIds.length > 0
+      ? await db
+          .collection<Restaurant>("restaurants")
+          .find(
+            { _id: { $in: restaurantIds } },
+            { projection: { _id: 1, name: 1 } },
+          )
+          .toArray()
+      : [];
+
+  const restaurantsById = new Map(
+    restaurants.map((r) => [
+      r._id.toHexString(),
+      { id: r._id.toHexString(), name: r.name },
+    ]),
+  );
+
+  const customersById = new Map(
+    customers.map((u) => [
+      u._id.toHexString(),
+      {
+        id: u._id.toHexString(),
+        name: u.name ?? "Customer",
+        email: u.email ?? "",
+      },
+    ]),
+  );
+
+  const ordersById = new Map(
+    orders.map((o) => [
+      o._id.toHexString(),
+      {
+        id: o._id.toHexString(),
+        orderNumber: o.orderNumber,
+        totalAmount: o.pricing.total,
+        status: o.orderStatus,
+        restaurant: restaurantsById.get(o.restaurantId.toHexString()) ?? null,
+      },
+    ]),
+  );
+
+  return payments.map((p) => ({
+    ...p,
+    id: p._id.toHexString(),
+    orderId: p.orderId.toHexString(),
+    userId: p.customerId,
+    amount: Math.round(p.amount) / 100,
+    amountMinor: p.amount,
+    paymentMethod: p.method,
+    stripeSessionId: p.gatewayPaymentId,
+    stripePaymentIntentId: p.transactionId,
+    order: {
+      ...(ordersById.get(p.orderId.toHexString()) ?? {
+        id: p.orderId.toHexString(),
+      }),
+      customer: customersById.get(p.customerId) ?? null,
+    },
+  }));
+};
+
 const listPayments = async (
   req: Request,
   res: Response,
@@ -54,17 +161,18 @@ const listPayments = async (
   const query = parseQuery(listPaymentsQuerySchema, req, res);
   if (!query) return;
 
-  const { page, limit, status } = query;
+  const { page, limit, status, method } = query;
   const skip = (page - 1) * limit;
 
   const filter: Filter<Payment> = {
     ...baseFilter,
     ...(status !== undefined ? { status } : {}),
+    ...(method !== undefined ? { method } : {}),
   };
 
   const paymentsCollection = db.collection<Payment>("payments");
 
-  const [payments, total] = await Promise.all([
+  const [rawPayments, total] = await Promise.all([
     paymentsCollection
       .find(filter)
       .sort({ createdAt: -1 })
@@ -74,10 +182,15 @@ const listPayments = async (
     paymentsCollection.countDocuments(filter),
   ]);
 
+  const payments = await hydratePayments(rawPayments);
+  const pagination = buildPagination(total, page, limit);
+
   res.status(200).json({
     success: true,
     payments,
-    pagination: buildPagination(total, page, limit),
+    data: payments,
+    pagination,
+    meta: pagination,
   });
 };
 
@@ -176,11 +289,16 @@ export const createStripeCheckoutSession = async (
         }
 
         if (existingSession.status === "open" && existingSession.url) {
+          const payload = {
+            checkoutUrl: existingSession.url,
+            url: existingSession.url,
+            sessionId: existingSession.id,
+          };
           res.status(200).json({
             success: true,
             message: "Stripe checkout session retrieved",
-            checkoutUrl: existingSession.url,
-            sessionId: existingSession.id,
+            ...payload,
+            data: payload,
           });
           return;
         }
@@ -190,16 +308,25 @@ export const createStripeCheckoutSession = async (
     }
 
     const frontendURL = env.FRONTEND_URL;
+    const checkoutCurrency = env.STRIPE_CURRENCY;
+
+    if (checkoutCurrency === "usd" && payment.amount < 50) {
+      res.status(400).json({
+        success: false,
+        message: "Minimum Stripe checkout total is $0.50 USD",
+      });
+      return;
+    }
 
     const session = await stripe.checkout.sessions.create(
       {
         mode: "payment",
-        currency: "bdt",
+        currency: checkoutCurrency,
         ...(req.user?.email ? { customer_email: req.user.email } : {}),
         line_items: [
           {
             price_data: {
-              currency: "bdt",
+              currency: checkoutCurrency,
               product_data: {
                 name: `PizzaHub Order ${order.orderNumber}`,
               },
@@ -234,6 +361,7 @@ export const createStripeCheckoutSession = async (
         {
           $set: {
             gateway: "stripe",
+            currency: checkoutCurrency.toUpperCase(),
             status: "pending",
             gatewayPaymentId: session.id,
             updatedAt: now,
@@ -251,11 +379,17 @@ export const createStripeCheckoutSession = async (
       ),
     ]);
 
+    const sessionPayload = {
+      checkoutUrl: session.url,
+      url: session.url,
+      sessionId: session.id,
+    };
+
     res.status(200).json({
       success: true,
       message: "Stripe checkout session created",
-      checkoutUrl: session.url,
-      sessionId: session.id,
+      ...sessionPayload,
+      data: sessionPayload,
     });
   } catch (error) {
     next(error);
@@ -328,12 +462,26 @@ export const verifyStripeSession = async (
       db.collection<Payment>("payments").findOne({ _id: ids.paymentId }),
     ]);
 
-    res.status(200).json({
-      success: true,
+    const [serializedPayment] = updatedPayment
+      ? await hydratePayments([updatedPayment])
+      : [null];
+
+    const verifyPayload = {
+      paid:
+        session.payment_status === "paid" ||
+        updatedPayment?.status === "paid",
+      status: updatedPayment?.status ?? session.payment_status,
+      orderId: order._id.toHexString(),
       sessionStatus: session.status,
       stripePaymentStatus: session.payment_status,
       order: updatedOrder,
-      payment: updatedPayment,
+      payment: serializedPayment,
+    };
+
+    res.status(200).json({
+      success: true,
+      ...verifyPayload,
+      data: verifyPayload,
     });
   } catch (error) {
     next(error);
@@ -380,9 +528,12 @@ export const getPaymentByOrderId = async (
       return;
     }
 
+    const [serialized] = await hydratePayments([payment]);
+
     res.status(200).json({
       success: true,
-      payment,
+      payment: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -441,12 +592,29 @@ export const refundOrderPaymentForAdmin = async (
       return;
     }
 
-    const refund = await refundStripePayment(payment, data.reason);
+    const stripeReason: Stripe.RefundCreateParams.Reason | undefined =
+      data.reason === "duplicate" ||
+      data.reason === "fraudulent" ||
+      data.reason === "requested_by_customer"
+        ? data.reason
+        : data.reason
+          ? "requested_by_customer"
+          : undefined;
+
+    const refund = await refundStripePayment(payment, stripeReason);
+    const updatedPayment = await db
+      .collection<Payment>("payments")
+      .findOne({ _id: payment._id });
+    const [serialized] = updatedPayment
+      ? await hydratePayments([updatedPayment])
+      : [null];
 
     res.status(200).json({
       success: true,
       message: "Stripe payment refunded successfully",
       refundId: refund.id,
+      payment: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);

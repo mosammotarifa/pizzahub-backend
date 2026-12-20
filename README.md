@@ -120,7 +120,8 @@ cp .env.example .env
 | `FRONTEND_URL` | Allowed CORS & trusted origin URL | `http://localhost:3000` |
 | `STRIPE_SECRET_KEY` | Stripe secret API key | `sk_test_...` |
 | `STRIPE_WEBHOOK_SECRET` | Stripe webhook signing secret (optional on boot; required for `/api/v1/payments/stripe/webhook`) | `whsec_...` |
-| `DELIVERY_FEE` | Delivery fee in BDT (defaults to `60`) | `60` |
+| `STRIPE_CURRENCY` | 3-letter ISO currency code for Stripe Checkout (defaults to `usd`) | `usd` |
+| `DELIVERY_FEE` | Fallback delivery fee when restaurant fee is unset (defaults to `60`) | `60` |
 | `NODE_ENV` | Runtime environment (`development`, `test`, `production`; defaults to `development`) | `development` |
 | `REQUIRE_EMAIL_VERIFICATION` | Enforce email verification before sign-in (`true` / `false`; defaults to `false`) | `false` |
 | `RESEND_API_KEY` | Optional Resend API key for transactional auth emails | `re_...` |

@@ -19,8 +19,8 @@ export interface Payment {
   method: PaymentMethod;
   gateway: PaymentGateway | null;
 
-  amount: number; // Amount in poisha
-  currency: "BDT";
+  amount: number; // Amount in minor units (e.g. cents / poisha)
+  currency: string;
 
   status: PaymentStatus;
 

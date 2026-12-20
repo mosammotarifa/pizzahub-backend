@@ -120,3 +120,20 @@ export const buildRegexFilter = (search: string) => ({
   $regex: escapeRegex(search),
   $options: "i",
 });
+
+export const slugify = (value: string): string =>
+  value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+export const getEffectiveFoodPrice = (food: {
+  price: number;
+  discountPrice?: number | null;
+}): number =>
+  typeof food.discountPrice === "number" &&
+  food.discountPrice > 0 &&
+  food.discountPrice < food.price
+    ? food.discountPrice
+    : food.price;

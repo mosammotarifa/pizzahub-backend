@@ -21,14 +21,46 @@ const foodVariantSchema = z
   })
   .strict();
 
+const optionalImageSchema = z.preprocess(
+  (value) => (value === "" ? null : value),
+  imageUrlSchema.nullable().optional(),
+);
+
+const optionalMenuCategoryIdSchema = z.preprocess(
+  (value) => (value === "" ? null : value),
+  objectIdSchema("menu category ID").nullable().optional(),
+);
+
+const optionalDiscountPriceSchema = z.preprocess(
+  (value) => (value === "" ? null : value),
+  z.coerce
+    .number()
+    .finite("Discount price must be a finite number")
+    .min(0, "Discount price cannot be negative")
+    .nullable()
+    .optional(),
+);
+
+const preparationTimeSchema = z.union([
+  z
+    .number()
+    .int("Preparation time must be an integer (minutes)")
+    .min(0, "Preparation time cannot be negative")
+    .max(300, "Preparation time cannot exceed 300 minutes"),
+  z
+    .string()
+    .trim()
+    .max(50, "Preparation time cannot exceed 50 characters"),
+]);
+
 const foodBaseFields = {
-  menuCategoryId: objectIdSchema("menu category ID"),
+  menuCategoryId: optionalMenuCategoryIdSchema,
 
   name: z
     .string()
     .trim()
     .min(2, "Food name must be at least 2 characters")
-    .max(100, "Food name cannot exceed 100 characters"),
+    .max(120, "Food name cannot exceed 120 characters"),
 
   description: z
     .string()
@@ -39,10 +71,14 @@ const foodBaseFields = {
     .array(imageUrlSchema)
     .max(10, "Cannot attach more than 10 images"),
 
-  price: z
+  image: optionalImageSchema,
+
+  price: z.coerce
     .number()
     .finite("Price must be a finite number")
     .min(0, "Price cannot be negative"),
+
+  discountPrice: optionalDiscountPriceSchema,
 
   variants: z
     .array(foodVariantSchema)
@@ -57,11 +93,9 @@ const foodBaseFields = {
       return true;
     }, "Variant names must be unique"),
 
-  preparationTime: z
-    .number()
-    .int("Preparation time must be an integer (minutes)")
-    .min(0, "Preparation time cannot be negative")
-    .max(300, "Preparation time cannot exceed 300 minutes"),
+  preparationTime: preparationTimeSchema,
+
+  isAvailable: z.boolean().optional(),
 };
 
 export const createFoodSchema = z
@@ -71,6 +105,7 @@ export const createFoodSchema = z
     images: foodBaseFields.images.default([]),
     variants: foodBaseFields.variants.default([]),
     preparationTime: foodBaseFields.preparationTime.default(0),
+    isAvailable: z.boolean().default(true),
   })
   .strict();
 
@@ -90,26 +125,30 @@ export const updateFoodAvailabilitySchema = z
   .strict();
 
 export const listPublicFoodsQuerySchema = z.object({
-  ...paginationQueryFields(20, 50),
+  ...paginationQueryFields(20, 100),
   q: searchQuerySchema,
+  search: searchQuerySchema,
   menuCategoryId: objectIdSchema("menu category ID").optional(),
 });
 
 export const listMenuCategoryFoodsQuerySchema = z.object({
-  ...paginationQueryFields(20, 50),
+  ...paginationQueryFields(20, 100),
   q: searchQuerySchema,
+  search: searchQuerySchema,
 });
 
 export const listMyFoodsQuerySchema = z.object({
-  ...paginationQueryFields(20, 50),
+  ...paginationQueryFields(20, 100),
   q: searchQuerySchema,
+  search: searchQuerySchema,
   menuCategoryId: objectIdSchema("menu category ID").optional(),
   isAvailable: booleanQuerySchema.optional(),
 });
 
 export const listAdminFoodsQuerySchema = z.object({
-  ...paginationQueryFields(20, 50),
+  ...paginationQueryFields(20, 100),
   q: searchQuerySchema,
+  search: searchQuerySchema,
   restaurantId: objectIdSchema("restaurant ID").optional(),
   isAvailable: booleanQuerySchema.optional(),
   isDeleted: booleanQuerySchema.optional(),

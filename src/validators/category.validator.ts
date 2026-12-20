@@ -20,7 +20,12 @@ const categoryFields = {
   image: imageUrlSchema.nullable().optional(),
 };
 
-export const createCategorySchema = z.object(categoryFields).strict();
+export const createCategorySchema = z
+  .object({
+    ...categoryFields,
+    slug: slugSchema.optional(),
+  })
+  .strict();
 
 export const updateCategorySchema = z
   .object(categoryFields)

@@ -7,11 +7,24 @@ export const UPLOAD_FOLDERS = [
   "categories",
 ] as const;
 
+const uploadFolderSchema = z.enum(UPLOAD_FOLDERS);
+
 export const createUploadSignatureSchema = z
   .object({
-    folder: z.enum(UPLOAD_FOLDERS).default("profiles"),
+    folder: uploadFolderSchema.optional(),
+    context: uploadFolderSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (data) =>
+      data.folder === undefined ||
+      data.context === undefined ||
+      data.folder === data.context,
+    "folder and context must match when both are provided",
+  )
+  .transform((data) => ({
+    folder: data.folder ?? data.context ?? ("profiles" as const),
+  }));
 
 export type UploadFolder = (typeof UPLOAD_FOLDERS)[number];
 export type CreateUploadSignatureInput = z.infer<

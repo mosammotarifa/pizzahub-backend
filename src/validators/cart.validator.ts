@@ -17,7 +17,7 @@ const variantNameSchema = z
 
 export const addToCartSchema = z
   .object({
-    restaurantId: objectIdSchema("restaurant ID"),
+    restaurantId: objectIdSchema("restaurant ID").optional(),
     foodId: objectIdSchema("food ID"),
     quantity: quantitySchema,
     variantName: variantNameSchema,

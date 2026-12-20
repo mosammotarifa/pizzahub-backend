@@ -16,6 +16,7 @@ const commentSchema = z
 
 export const createReviewSchema = z
   .object({
+    restaurantId: objectIdSchema("restaurant ID").optional(),
     orderId: objectIdSchema("order ID"),
     rating: ratingSchema,
     comment: commentSchema,

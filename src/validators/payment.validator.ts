@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { objectIdSchema } from "./common.validator.js";
+import { objectIdSchema, paginationQueryFields } from "./common.validator.js";
 
 export const PAYMENT_STATUSES = [
   "pending",
@@ -9,6 +9,11 @@ export const PAYMENT_STATUSES = [
   "cancelled",
 ] as const;
 
+export const PAYMENT_METHODS = ["cod", "stripe"] as const;
+
+const lowercasePreprocess = (value: unknown) =>
+  typeof value === "string" ? value.trim().toLowerCase() : value;
+
 export const createStripeCheckoutSessionSchema = z
   .object({
     orderId: objectIdSchema("order ID"),
@@ -17,21 +22,17 @@ export const createStripeCheckoutSessionSchema = z
 
 export const refundStripePaymentSchema = z
   .object({
-    reason: z
-      .enum(["duplicate", "fraudulent", "requested_by_customer"])
-      .optional(),
+    reason: z.preprocess(
+      (value) => (value === "" ? undefined : value),
+      z.string().trim().max(500).optional(),
+    ),
   })
   .strict();
 
 export const listPaymentsQuerySchema = z.object({
-  page: z.coerce.number().int().min(1, "Page must be at least 1").default(1),
-  limit: z.coerce
-    .number()
-    .int()
-    .min(1, "Limit must be at least 1")
-    .max(50, "Limit cannot exceed 50")
-    .default(10),
-  status: z.enum(PAYMENT_STATUSES).optional(),
+  ...paginationQueryFields(),
+  status: z.preprocess(lowercasePreprocess, z.enum(PAYMENT_STATUSES)).optional(),
+  method: z.preprocess(lowercasePreprocess, z.enum(PAYMENT_METHODS)).optional(),
 });
 
 export type CreateStripeCheckoutSessionInput = z.infer<

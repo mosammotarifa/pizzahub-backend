@@ -1,4 +1,3 @@
-
 import type { ObjectId } from "mongodb";
 
 export interface Address {
@@ -11,9 +10,13 @@ export interface Address {
   phone: string;
 
   street: string;
+  apartment?: string | null;
   area: string;
   city: string;
+  state?: string | null;
   postalCode: string;
+  country?: string | null;
+  instructions?: string | null;
 
   isDefault: boolean;
   isDeleted: boolean;

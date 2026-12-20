@@ -15,6 +15,12 @@ import {
   updateAddressSchema,
 } from "../validators/address.validator.js";
 
+const serializeAddress = (address: Address) => ({
+  ...address,
+  id: address._id.toHexString(),
+  userId: address.customerId,
+});
+
 const softDeleteAddressByFilter = async (
   filter: Filter<Address>,
   res: Response,
@@ -107,17 +113,27 @@ export const createAddress = async (
     if (!data) return;
 
     const now = new Date();
+    const userPhone =
+      typeof (req.user as { phone?: unknown } | undefined)?.phone === "string"
+        ? (req.user as { phone: string }).phone
+        : "";
 
     const address: Address = {
       _id: new ObjectId(),
       customerId: userId,
-      label: data.label,
-      recipientName: data.recipientName,
-      phone: data.phone,
+      label: data.label ?? "Address",
+      recipientName: data.recipientName ?? req.user?.name ?? "Customer",
+      phone: data.phone ?? userPhone,
       street: data.street,
-      area: data.area,
+      ...(data.apartment !== undefined ? { apartment: data.apartment } : {}),
+      area: data.area ?? data.apartment ?? "",
       city: data.city,
-      postalCode: data.postalCode,
+      ...(data.state !== undefined ? { state: data.state } : {}),
+      postalCode: data.postalCode ?? "",
+      ...(data.country !== undefined ? { country: data.country } : {}),
+      ...(data.instructions !== undefined
+        ? { instructions: data.instructions }
+        : {}),
       isDefault: data.isDefault ?? false,
       isDeleted: false,
       createdAt: now,
@@ -134,11 +150,13 @@ export const createAddress = async (
     }
 
     await addresses.insertOne(address);
+    const serialized = serializeAddress(address);
 
     res.status(201).json({
       success: true,
       message: "Address created successfully",
-      address,
+      address: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -160,10 +178,13 @@ export const getMyAddresses = async (
       .sort({ isDefault: -1, createdAt: -1 })
       .toArray();
 
+    const serialized = addresses.map(serializeAddress);
+
     res.status(200).json({
       success: true,
-      count: addresses.length,
-      addresses,
+      count: serialized.length,
+      addresses: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -196,9 +217,12 @@ export const getAddressById = async (
       return;
     }
 
+    const serialized = serializeAddress(address);
+
     res.status(200).json({
       success: true,
-      address,
+      address: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -243,7 +267,7 @@ export const updateAddress = async (
       );
     }
 
-    await addresses.updateOne(
+    const updated = await addresses.findOneAndUpdate(
       { _id: addressId, customerId: userId, isDeleted: false },
       {
         $set: {
@@ -251,11 +275,16 @@ export const updateAddress = async (
           updatedAt: new Date(),
         },
       },
+      { returnDocument: "after" },
     );
+
+    const serialized = updated ? serializeAddress(updated) : null;
 
     res.status(200).json({
       success: true,
       message: "Address updated successfully",
+      address: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -295,7 +324,7 @@ export const setDefaultAddress = async (
       { $set: { isDefault: false } },
     );
 
-    await addresses.updateOne(
+    const updated = await addresses.findOneAndUpdate(
       { _id: address._id, customerId: userId },
       {
         $set: {
@@ -303,11 +332,16 @@ export const setDefaultAddress = async (
           updatedAt: new Date(),
         },
       },
+      { returnDocument: "after" },
     );
+
+    const serialized = updated ? serializeAddress(updated) : null;
 
     res.status(200).json({
       success: true,
       message: "Default address updated successfully",
+      address: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -350,10 +384,13 @@ export const getDeletedAddresses = async (
       .sort({ updatedAt: -1 })
       .toArray();
 
+    const serialized = addresses.map(serializeAddress);
+
     res.status(200).json({
       success: true,
-      count: addresses.length,
-      addresses,
+      count: serialized.length,
+      addresses: serialized,
+      data: serialized,
     });
   } catch (error) {
     next(error);
@@ -428,11 +465,16 @@ export const getAllAddressesForAdmin = async (
       addressesCollection.countDocuments(filter),
     ]);
 
+    const serialized = addresses.map(serializeAddress);
+    const pagination = buildPagination(total, page, limit);
+
     res.status(200).json({
       success: true,
-      count: addresses.length,
-      addresses,
-      pagination: buildPagination(total, page, limit),
+      count: serialized.length,
+      addresses: serialized,
+      data: serialized,
+      pagination,
+      meta: pagination,
     });
   } catch (error) {
     next(error);
