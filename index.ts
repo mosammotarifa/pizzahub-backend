@@ -66,7 +66,7 @@ const apiLimiter = rateLimit({
     `${req.baseUrl}${req.path}` === "/api/v1/payments/stripe/webhook",
   message: {
     success: false,
-    message: "Too many requests, please try again later",
+    message: "You're making requests too quickly. Please wait a moment and try again.",
   },
 });
 
@@ -77,7 +77,7 @@ const strictLimiter = rateLimit({
   legacyHeaders: false,
   message: {
     success: false,
-    message: "Too many attempts, please try again later",
+    message: "Too many attempts. Please wait a few minutes and try again.",
   },
 });
 

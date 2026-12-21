@@ -47,7 +47,7 @@ export const addFavorite = async (
     if (existingFavorite) {
       res.status(409).json({
         success: false,
-        message: "Restaurant already in favorites",
+        message: "This restaurant is already in your favorites.",
       });
       return;
     }
@@ -68,7 +68,7 @@ export const addFavorite = async (
 
     res.status(201).json({
       success: true,
-      message: "Restaurant added to favorites",
+      message: "Added to your favorites!",
       favorite: serialized,
       data: serialized,
     });

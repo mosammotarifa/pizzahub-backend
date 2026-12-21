@@ -17,7 +17,7 @@ export const authenticate = async (
     if (!sessionData) {
       res.status(401).json({
         success: false,
-        message: "Unauthorized. Please log in.",
+        message: "Please sign in to continue.",
       });
       return;
     }

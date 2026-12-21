@@ -35,7 +35,7 @@ export const createUploadSignature = (
     if (!allowedRoles.includes(userRole)) {
       res.status(403).json({
         success: false,
-        message: `You do not have permission to upload to "${data.folder}"`,
+        message: "You don't have permission to upload images here.",
       });
       return;
     }
@@ -45,10 +45,13 @@ export const createUploadSignature = (
     const apiSecret = env.CLOUDINARY_API_SECRET;
 
     if (!cloudName || !apiKey || !apiSecret) {
+      console.error(
+        "Image upload unavailable: missing CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, or CLOUDINARY_API_SECRET.",
+      );
       res.status(503).json({
         success: false,
         message:
-          "Image uploads are not configured on the server (missing CLOUDINARY_* environment variables)",
+          "Image uploads are temporarily unavailable. Please try again later.",
       });
       return;
     }

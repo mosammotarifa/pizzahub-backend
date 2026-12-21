@@ -224,7 +224,7 @@ export const createStripeCheckoutSession = async (
     if (order.paymentMethod !== "stripe") {
       res.status(400).json({
         success: false,
-        message: "This order is not configured for Stripe",
+        message: "This order uses Cash on Delivery, so online payment is not needed.",
       });
       return;
     }
@@ -235,7 +235,7 @@ export const createStripeCheckoutSession = async (
     ) {
       res.status(400).json({
         success: false,
-        message: "Cannot pay for a cancelled or rejected order",
+        message: "You can't pay for an order that was cancelled or rejected.",
       });
       return;
     }
@@ -243,7 +243,7 @@ export const createStripeCheckoutSession = async (
     if (order.paymentStatus !== "pending" && order.paymentStatus !== "failed") {
       res.status(400).json({
         success: false,
-        message: "This order is not awaiting payment",
+        message: "This order does not require payment right now.",
       });
       return;
     }
@@ -258,7 +258,7 @@ export const createStripeCheckoutSession = async (
     if (!payment) {
       res.status(404).json({
         success: false,
-        message: "Pending Stripe payment record not found",
+        message: "We couldn't find a pending payment for this order. Please contact support.",
       });
       return;
     }
@@ -313,7 +313,7 @@ export const createStripeCheckoutSession = async (
     if (checkoutCurrency === "usd" && payment.amount < 50) {
       res.status(400).json({
         success: false,
-        message: "Minimum Stripe checkout total is $0.50 USD",
+        message: "Card checkout requires an order total of at least $0.50.",
       });
       return;
     }
@@ -410,7 +410,7 @@ export const verifyStripeSession = async (
     if (!sessionId || !sessionId.startsWith("cs_")) {
       res.status(400).json({
         success: false,
-        message: "Invalid Stripe checkout session ID",
+        message: "We couldn't verify this payment link. Please try checking out again.",
       });
       return;
     }
@@ -421,7 +421,7 @@ export const verifyStripeSession = async (
     if (!ids) {
       res.status(400).json({
         success: false,
-        message: "Stripe session is missing order metadata",
+        message: "We couldn't match this payment to an order. Please check your orders page.",
       });
       return;
     }
@@ -579,7 +579,7 @@ export const refundOrderPaymentForAdmin = async (
     if (payment.method !== "stripe") {
       res.status(400).json({
         success: false,
-        message: "Only Stripe payments can be refunded through Stripe",
+        message: "Cash on Delivery payments cannot be refunded online.",
       });
       return;
     }
@@ -587,7 +587,7 @@ export const refundOrderPaymentForAdmin = async (
     if (payment.status !== "paid") {
       res.status(400).json({
         success: false,
-        message: `Cannot refund payment with status "${payment.status}"`,
+        message: `This payment cannot be refunded right now because its status is ${payment.status}.`,
       });
       return;
     }

@@ -27,8 +27,8 @@ export const findOwnerRestaurant = async (
     res.status(404).json({
       success: false,
       message: options.requireApproved
-        ? "Approved restaurant not found"
-        : "Restaurant not found",
+        ? "Your restaurant must be approved before you can do this."
+        : "No restaurant found on your account yet.",
     });
     return null;
   }

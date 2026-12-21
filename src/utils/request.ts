@@ -19,7 +19,7 @@ export const requireUserId = (req: Request, res: Response): string | null => {
   if (!userId) {
     res.status(401).json({
       success: false,
-      message: "Authentication required",
+      message: "Please sign in to continue.",
     });
     return null;
   }
@@ -38,7 +38,7 @@ export const parseObjectId = (
   if (typeof value !== "string" || !ObjectId.isValid(value)) {
     res.status(400).json({
       success: false,
-      message: `Invalid ${label} ID`,
+      message: `We couldn't find that ${label}. Please refresh and try again.`,
     });
     return null;
   }
@@ -68,7 +68,7 @@ const parseWithSchema = <T>(
   if (!result.success) {
     res.status(400).json({
       success: false,
-      message: "Validation failed",
+      message: "Please check your input",
       errors: result.error.issues.map((issue) => ({
         field: issue.path.join("."),
         message: issue.message,

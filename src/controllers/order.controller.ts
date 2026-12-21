@@ -30,6 +30,12 @@ import {
   updateRestaurantOrderStatusSchema,
 } from "../validators/order.validator.js";
 
+const formatStatusLabel = (status: string): string =>
+  status
+    .split("_")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+
 const ensureOrderPayableForProgress = (
   order: Pick<Order, "paymentMethod" | "paymentStatus">,
   targetStatus: OrderStatus,
@@ -43,7 +49,8 @@ const ensureOrderPayableForProgress = (
   ) {
     res.status(400).json({
       success: false,
-      message: "Cannot confirm or advance a Stripe order before payment is completed",
+      message:
+        "This order is awaiting card payment. You can confirm it once the customer completes payment.",
     });
     return false;
   }
@@ -264,7 +271,7 @@ export const createOrder = async (
     if (!restaurant) {
       res.status(400).json({
         success: false,
-        message: "Restaurant is currently unavailable",
+        message: "This restaurant is currently closed or unavailable for orders.",
       });
       return;
     }
@@ -288,7 +295,7 @@ export const createOrder = async (
     if (cart.items.some((item) => !foodsById.has(item.foodId.toHexString()))) {
       res.status(400).json({
         success: false,
-        message: "Some foods in your cart are unavailable",
+        message: "Some items in your cart are no longer available. Please review your cart.",
       });
       return;
     }
@@ -543,7 +550,8 @@ export const cancelMyOrder = async (
     if (!cancelledOrder) {
       res.status(400).json({
         success: false,
-        message: "Order not found or can no longer be cancelled",
+        message:
+          "This order can no longer be cancelled because it is already being prepared or completed.",
       });
       return;
     }
@@ -683,12 +691,12 @@ export const updateRestaurantOrderStatus = async (
     if (!allowed.includes(data.orderStatus)) {
       const detail =
         allowed.length > 0
-          ? `Allowed next status(es): ${allowed.join(", ")}.`
-          : `Orders in "${order.orderStatus}" status can no longer be updated.`;
+          ? `You can update it to: ${allowed.map(formatStatusLabel).join(", ")}.`
+          : `Orders marked as ${formatStatusLabel(order.orderStatus)} can no longer be changed.`;
 
       res.status(400).json({
         success: false,
-        message: `Cannot change order from "${order.orderStatus}" to "${data.orderStatus}". ${detail}`,
+        message: `Cannot change order from ${formatStatusLabel(order.orderStatus)} to ${formatStatusLabel(data.orderStatus)}. ${detail}`,
       });
       return;
     }
@@ -715,7 +723,7 @@ export const updateRestaurantOrderStatus = async (
     if (!updatedOrder) {
       res.status(409).json({
         success: false,
-        message: "Order status changed concurrently; please refresh and try again",
+        message: "This order was just updated by someone else. Please refresh and try again.",
       });
       return;
     }
@@ -808,7 +816,7 @@ export const updateOrderStatusForAdmin = async (
     if (!existingOrder) {
       res.status(404).json({
         success: false,
-        message: "Order not found or already completed",
+        message: "This order was not found or has already been completed.",
       });
       return;
     }

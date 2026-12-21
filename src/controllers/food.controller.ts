@@ -176,7 +176,7 @@ const softDeleteFoodByFilter = async (
 
   res.status(200).json({
     success: true,
-    message: "Food moved to deleted items",
+    message: "Food item moved to Trash.",
   });
 };
 
@@ -204,7 +204,7 @@ const restoreFoodByFilter = async (
 
   res.status(200).json({
     success: true,
-    message: "Food restored successfully",
+    message: "Food item restored to your menu.",
   });
 };
 
@@ -226,7 +226,7 @@ const permanentlyDeleteFoodByFilter = async (
 
   res.status(200).json({
     success: true,
-    message: "Food permanently deleted",
+    message: "Food item permanently deleted.",
   });
 };
 

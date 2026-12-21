@@ -13,7 +13,7 @@ export const authorize = (...allowedRoles: UserRole[]) => {
     if (!req.user) {
       res.status(401).json({
         success: false,
-        message: "Authentication required",
+        message: "Please sign in to continue.",
       });
       return;
     }
@@ -22,7 +22,7 @@ export const authorize = (...allowedRoles: UserRole[]) => {
     if (!allowedRoles.includes(req.user.role as UserRole)) {
       res.status(403).json({
         success: false,
-        message: "You do not have permission to access this resource",
+        message: "You don't have permission to perform this action.",
       });
       return;
     }

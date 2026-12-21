@@ -8,7 +8,7 @@ import { AppError } from "../utils/errors.js";
 export const notFoundHandler = (_req: Request, res: Response): void => {
   res.status(404).json({
     success: false,
-    message: "Route not found",
+    message: "We couldn't find what you were looking for.",
   });
 };
 
@@ -29,7 +29,7 @@ export const errorHandler = (
   if (err instanceof ZodError) {
     res.status(400).json({
       success: false,
-      message: "Validation failed",
+      message: "Please check your input",
       errors: err.issues.map((issue) => ({
         field: issue.path.join("."),
         message: issue.message,
@@ -45,7 +45,7 @@ export const errorHandler = (
   ) {
     res.status(400).json({
       success: false,
-      message: "Invalid JSON payload",
+      message: "Your request could not be read. Please refresh and try again.",
     });
     return;
   }
@@ -53,7 +53,7 @@ export const errorHandler = (
   if (err instanceof MongoServerError && err.code === 11000) {
     res.status(409).json({
       success: false,
-      message: "Duplicate record already exists",
+      message: "This record already exists. Please use a different value.",
     });
     return;
   }
@@ -64,7 +64,7 @@ export const errorHandler = (
   ) {
     res.status(400).json({
       success: false,
-      message: "Invalid identifier format",
+      message: "The selected item ID is invalid. Please refresh and try again.",
     });
     return;
   }
@@ -77,7 +77,7 @@ export const errorHandler = (
 
     res.status(statusCode).json({
       success: false,
-      message: err.message || "Payment gateway error",
+      message: err.message || "Payment could not be processed. Please try again.",
     });
     return;
   }
@@ -95,6 +95,6 @@ export const errorHandler = (
 
   res.status(500).json({
     success: false,
-    message: "Internal server error",
+    message: "Something went wrong on our side. Please try again in a moment.",
   });
 };

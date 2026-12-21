@@ -30,13 +30,13 @@ export const createCategory = async (
     if (!parsedSlug.success) {
       res.status(400).json({
         success: false,
-        message: "Validation failed",
+        message: "Please check your input",
         errors: [
           {
             field: "slug",
             message:
               parsedSlug.error.issues[0]?.message ??
-              "Could not generate a valid slug from category name",
+              "Please enter a category name using letters or numbers.",
           },
         ],
       });
@@ -51,7 +51,7 @@ export const createCategory = async (
     if (existingCategory) {
       res.status(409).json({
         success: false,
-        message: "Category slug already exists",
+        message: "A category with this name already exists. Please choose another name.",
       });
       return;
     }
@@ -196,7 +196,7 @@ export const updateCategory = async (
       if (existingCategory) {
         res.status(409).json({
           success: false,
-          message: "Category slug already exists",
+          message: "A category with this URL slug already exists.",
         });
         return;
       }

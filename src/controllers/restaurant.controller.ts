@@ -200,7 +200,7 @@ export const createRestaurant = async (
     if (existingOwnerRestaurant) {
       res.status(409).json({
         success: false,
-        message: "You already have a registered restaurant",
+        message: "You already have a restaurant registered on this account.",
       });
       return;
     }
@@ -208,7 +208,7 @@ export const createRestaurant = async (
     if (existingSlug && data.slug !== undefined) {
       res.status(409).json({
         success: false,
-        message: "Restaurant slug already exists",
+        message: "That restaurant URL name is already taken. Please try another.",
       });
       return;
     }
@@ -267,7 +267,7 @@ export const createRestaurant = async (
 
     res.status(201).json({
       success: true,
-      message: "Restaurant submitted for approval",
+      message: "Your restaurant has been submitted for admin approval.",
       restaurant: serialized,
       data: serialized,
     });
@@ -518,7 +518,7 @@ export const updateRestaurantStatus = async (
     if (!result) {
       res.status(404).json({
         success: false,
-        message: "Approved restaurant not found",
+        message: "Your restaurant must be approved before you can change open status.",
       });
       return;
     }

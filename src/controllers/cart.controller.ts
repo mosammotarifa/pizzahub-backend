@@ -156,7 +156,7 @@ export const addToCart = async (
     if (!food) {
       res.status(404).json({
         success: false,
-        message: "Food not found or unavailable",
+        message: "Sorry, this item is currently unavailable.",
       });
       return;
     }
@@ -243,7 +243,7 @@ export const addToCart = async (
         if (existingItem.quantity + data.quantity > 100) {
           res.status(400).json({
             success: false,
-            message: "Item quantity in cart cannot exceed 100",
+            message: "You can order up to 100 of the same item at a time.",
           });
           return;
         }
@@ -377,7 +377,7 @@ export const updateCartItemQuantity = async (
     if (!food) {
       res.status(400).json({
         success: false,
-        message: "Food is no longer available",
+        message: "Sorry, this item is no longer available.",
       });
       return;
     }
@@ -452,7 +452,7 @@ export const removeCartItem = async (
     if (!bodyResult.success) {
       res.status(400).json({
         success: false,
-        message: "Validation failed",
+        message: "Please check your input",
         errors: bodyResult.error.issues.map((issue) => ({
           field: issue.path.join("."),
           message: issue.message,
@@ -577,8 +577,8 @@ export const validateCart = async (
       res.status(400).json({
         success: false,
         message: !restaurant
-          ? "Restaurant is unavailable"
-          : "Restaurant is currently closed",
+          ? "This restaurant is currently unavailable for orders."
+          : "This restaurant is currently closed. Please check back when they open.",
       });
       return;
     }

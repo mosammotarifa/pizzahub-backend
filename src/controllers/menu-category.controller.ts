@@ -49,7 +49,7 @@ export const createMenuCategory = async (
     if (existingCategory) {
       res.status(409).json({
         success: false,
-        message: "Menu category already exists",
+        message: "You already have a menu category with this name.",
       });
       return;
     }
@@ -143,7 +143,7 @@ export const updateMenuCategory = async (
       if (existingCategory) {
         res.status(409).json({
           success: false,
-          message: "Menu category already exists",
+          message: "You already have another menu category with this name.",
         });
         return;
       }
@@ -311,7 +311,8 @@ export const permanentlyDeleteMenuCategory = async (
     if (linkedFoodCount > 0) {
       res.status(409).json({
         success: false,
-        message: "Cannot permanently delete a menu category that still has foods",
+        message:
+          "Please move or delete the food items in this category before deleting it.",
       });
       return;
     }

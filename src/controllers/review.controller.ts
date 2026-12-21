@@ -164,7 +164,7 @@ export const createReview = async (
     ) {
       res.status(400).json({
         success: false,
-        message: "Restaurant does not match the selected order",
+        message: "This review does not match the restaurant for your order.",
       });
       return;
     }
@@ -172,7 +172,7 @@ export const createReview = async (
     if (order.orderStatus !== "delivered") {
       res.status(400).json({
         success: false,
-        message: "You can only review delivered orders",
+        message: "You can submit a review once your order has been delivered.",
       });
       return;
     }
@@ -184,7 +184,7 @@ export const createReview = async (
     if (existingReview) {
       res.status(409).json({
         success: false,
-        message: "You have already reviewed this order",
+        message: "You've already submitted a review for this order.",
       });
       return;
     }
