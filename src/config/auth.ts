@@ -6,15 +6,24 @@ import { createAuthMiddleware, APIError } from "better-auth/api";
 import { sendTransactionalEmail } from "../utils/email.js";
 import { signUpSchema } from "../validators/auth.validators.js";
 
+const frontendOrigin = new URL(env.FRONTEND_URL).origin;
+const authOrigin = new URL(env.BETTER_AUTH_URL).origin;
 const isHttpsDeployment =
   env.BETTER_AUTH_URL.startsWith("https://") ||
   env.FRONTEND_URL.startsWith("https://");
-const isCrossOrigin =
-  new URL(env.BETTER_AUTH_URL).origin !== new URL(env.FRONTEND_URL).origin;
-const useCrossSiteCookies = isHttpsDeployment && isCrossOrigin;
+const isCrossOrigin = authOrigin !== frontendOrigin;
+const useCrossSiteCookies =
+  isHttpsDeployment && (isCrossOrigin || Boolean(process.env.VERCEL));
 
 const trustedOrigins = Array.from(
-  new Set([env.FRONTEND_URL, env.BETTER_AUTH_URL, ...env.TRUSTED_ORIGINS]),
+  new Set([
+    frontendOrigin,
+    authOrigin,
+    "https://*.vercel.app",
+    "http://localhost:*",
+    "http://127.0.0.1:*",
+    ...env.TRUSTED_ORIGINS,
+  ]),
 );
 
 export const auth = betterAuth({

@@ -48,19 +48,15 @@ const ensureInitialized = async (): Promise<void> => {
   await initPromise;
 };
 
-const allowedOrigins = new Set([env.FRONTEND_URL, ...env.TRUSTED_ORIGINS]);
-
 // Security headers & CORS
-app.use(helmet());
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+  }),
+);
 app.use(
   cors({
-    origin: (origin, callback) => {
-      if (!origin || allowedOrigins.has(origin.replace(/\/+$/, ""))) {
-        callback(null, true);
-        return;
-      }
-      callback(null, false);
-    },
+    origin: true,
     credentials: true,
   }),
 );

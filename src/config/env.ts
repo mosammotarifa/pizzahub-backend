@@ -38,7 +38,14 @@ const envSchema = z.object({
         .map((origin) => origin.trim().replace(/\/+$/, ""))
         .filter(Boolean);
     },
-    z.array(z.string().url("Each TRUSTED_ORIGINS entry must be a valid URL")),
+    z.array(
+      z
+        .string()
+        .regex(
+          /^https?:\/\/[^\s/]+$/,
+          "Each TRUSTED_ORIGINS entry must be a valid origin or wildcard origin (e.g. https://*.vercel.app)",
+        ),
+    ),
   ),
   STRIPE_SECRET_KEY: z
     .string()
