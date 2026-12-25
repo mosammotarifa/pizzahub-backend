@@ -13,6 +13,10 @@ const isCrossOrigin =
   new URL(env.BETTER_AUTH_URL).origin !== new URL(env.FRONTEND_URL).origin;
 const useCrossSiteCookies = isHttpsDeployment && isCrossOrigin;
 
+const trustedOrigins = Array.from(
+  new Set([env.FRONTEND_URL, env.BETTER_AUTH_URL, ...env.TRUSTED_ORIGINS]),
+);
+
 export const auth = betterAuth({
   appName: "PizzaHub",
 
@@ -24,7 +28,7 @@ export const auth = betterAuth({
 
   secret: env.BETTER_AUTH_SECRET,
 
-  trustedOrigins: [env.FRONTEND_URL, env.BETTER_AUTH_URL],
+  trustedOrigins,
 
   ...(useCrossSiteCookies
     ? {

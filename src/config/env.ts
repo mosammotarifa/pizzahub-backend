@@ -30,6 +30,16 @@ const envSchema = z.object({
     .trim()
     .url("FRONTEND_URL must be a valid URL")
     .transform((url) => url.replace(/\/+$/, "")),
+  TRUSTED_ORIGINS: z.preprocess(
+    (value) => {
+      if (typeof value !== "string" || value.trim() === "") return [];
+      return value
+        .split(",")
+        .map((origin) => origin.trim().replace(/\/+$/, ""))
+        .filter(Boolean);
+    },
+    z.array(z.string().url("Each TRUSTED_ORIGINS entry must be a valid URL")),
+  ),
   STRIPE_SECRET_KEY: z
     .string()
     .trim()

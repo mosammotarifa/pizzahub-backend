@@ -16,9 +16,12 @@ RESTful API backend for **PizzaHub**, a multi-restaurant food ordering platform 
 
 ```text
 pizzahub-backend/
+├── api/
+│   └── index.ts                          # Vercel serverless Express entrypoint
 ├── index.ts                              # Express app setup, security middleware, routes, graceful shutdown
 ├── package.json
 ├── tsconfig.json
+├── vercel.json                           # Vercel install & catch-all rewrite configuration
 ├── .env.example
 └── src/
     ├── config/
@@ -118,6 +121,7 @@ cp .env.example .env
 | `BETTER_AUTH_URL` | Base URL for Better Auth | `http://localhost:5000` |
 | `BETTER_AUTH_SECRET` | Secret key (at least 32 characters) | `your-random-secret` |
 | `FRONTEND_URL` | Allowed CORS & trusted origin URL | `http://localhost:3000` |
+| `TRUSTED_ORIGINS` | Optional comma-separated extra CORS & Better Auth origins | `https://preview.vercel.app` |
 | `STRIPE_SECRET_KEY` | Stripe secret API key | `sk_test_...` |
 | `STRIPE_WEBHOOK_SECRET` | Stripe webhook signing secret (optional on boot; required for `/api/v1/payments/stripe/webhook`) | `whsec_...` |
 | `STRIPE_CURRENCY` | 3-letter ISO currency code for Stripe Checkout (defaults to `usd`) | `usd` |

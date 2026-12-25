@@ -47,11 +47,19 @@ const ensureInitialized = async (): Promise<void> => {
   await initPromise;
 };
 
+const allowedOrigins = new Set([env.FRONTEND_URL, ...env.TRUSTED_ORIGINS]);
+
 // Security headers & CORS
 app.use(helmet());
 app.use(
   cors({
-    origin: env.FRONTEND_URL,
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.has(origin.replace(/\/+$/, ""))) {
+        callback(null, true);
+        return;
+      }
+      callback(null, false);
+    },
     credentials: true,
   }),
 );
@@ -152,16 +160,6 @@ const shutdown = async (signal: string): Promise<void> => {
   }
 };
 
-process.on("SIGINT", () => void shutdown("SIGINT"));
-process.on("SIGTERM", () => void shutdown("SIGTERM"));
-process.on("unhandledRejection", (reason) => {
-  console.error("Unhandled promise rejection:", reason);
-});
-process.on("uncaughtException", (error) => {
-  console.error("Uncaught exception:", error);
-  void shutdown("uncaughtException");
-});
-
 const startServer = async (): Promise<void> => {
   try {
     await ensureInitialized();
@@ -176,6 +174,16 @@ const startServer = async (): Promise<void> => {
 };
 
 if (!process.env.VERCEL) {
+  process.on("SIGINT", () => void shutdown("SIGINT"));
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
+  process.on("unhandledRejection", (reason) => {
+    console.error("Unhandled promise rejection:", reason);
+  });
+  process.on("uncaughtException", (error) => {
+    console.error("Uncaught exception:", error);
+    void shutdown("uncaughtException");
+  });
+
   void startServer();
 }
 

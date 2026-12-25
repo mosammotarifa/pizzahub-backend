@@ -639,11 +639,16 @@ export const stripeWebhookHandler = async (
     return;
   }
 
+  if (!Buffer.isBuffer(req.body)) {
+    res.status(400).send("Invalid webhook payload; raw request body is required");
+    return;
+  }
+
   let event: Stripe.Event;
 
   try {
     event = stripe.webhooks.constructEvent(
-      req.body as Buffer,
+      req.body,
       signature,
       webhookSecret,
     );

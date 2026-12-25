@@ -2,7 +2,12 @@
 import { MongoClient, type ClientSession } from "mongodb";
 import { env } from "./env.js";
 
-export const client = new MongoClient(env.MONGODB_URI);
+export const client = new MongoClient(env.MONGODB_URI, {
+  maxPoolSize: process.env.VERCEL ? 10 : 50,
+  minPoolSize: 0,
+  serverSelectionTimeoutMS: 5000,
+  connectTimeoutMS: 5000,
+});
 
 export const db = client.db(env.DB_NAME);
 
