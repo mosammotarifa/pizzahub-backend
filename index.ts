@@ -1,4 +1,5 @@
 import { env } from "./src/config/env.js";
+import type {} from "./src/types/auth.type.js";
 import type { Server } from "node:http";
 import express from "express";
 import cors from "cors";
