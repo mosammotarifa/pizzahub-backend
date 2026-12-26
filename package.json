@@ -17,7 +17,7 @@
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "type": "commonjs",
+  "type": "module",
   "dependencies": {
     "@better-auth/mongo-adapter": "^1.7.30",
     "better-auth": "^1.7.30",
